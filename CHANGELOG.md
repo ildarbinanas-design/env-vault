@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.9](https://github.com/ildarbinanas-design/env-vault/compare/v0.4.8...v0.4.9) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** update flock and golang.org/x modules together with notices ([#165](https://github.com/ildarbinanas-design/env-vault/issues/165)) ([c003359](https://github.com/ildarbinanas-design/env-vault/commit/c0033591aa90b154f2691cdc68e04f5c4881b085))
+
 ## [0.4.8](https://github.com/ildarbinanas-design/env-vault/compare/v0.4.7...v0.4.8) (2026-10-18)
 
 
