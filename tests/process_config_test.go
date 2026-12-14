@@ -195,7 +195,7 @@ func TestDependencyReviewUsesCurrentNode24Action(t *testing.T) {
 	}
 	wantUses := map[string]bool{
 		"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1":                 false,
-		"actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294": false,
+		"actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec": false,
 	}
 	for _, step := range job.Steps {
 		if _, ok := wantUses[step.Uses]; ok {

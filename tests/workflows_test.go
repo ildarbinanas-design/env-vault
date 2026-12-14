@@ -19,10 +19,10 @@ import (
 
 const (
 	checkoutAction       = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-	setupGoAction        = "actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16"
+	setupGoAction        = "actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5"
 	uploadArtifactAction = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 	downloadAction       = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
-	releasePleaseAction  = "googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7"
+	releasePleaseAction  = "googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a"
 )
 
 type workflow struct {
@@ -188,7 +188,7 @@ func TestWorkflowFilesParseAndPinReviewedActions(t *testing.T) {
 		"actions/setup-go":                 setupGoAction,
 		"actions/upload-artifact":          uploadArtifactAction,
 		"actions/download-artifact":        downloadAction,
-		"actions/dependency-review-action": "actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294",
+		"actions/dependency-review-action": "actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec",
 		"googleapis/release-please-action": releasePleaseAction,
 		"actions/attest":                   attestAction,
 	}
