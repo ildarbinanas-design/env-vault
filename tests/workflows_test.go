@@ -70,6 +70,7 @@ type workflowJob struct {
 	Outputs        map[string]string `yaml:"outputs"`
 	Environment    string            `yaml:"environment"`
 	TimeoutMinutes int               `yaml:"timeout-minutes"`
+	AllowFailure   bool              `yaml:"continue-on-error"`
 	Strategy       workflowStrategy  `yaml:"strategy"`
 	Steps          []workflowStep    `yaml:"steps"`
 }
@@ -446,12 +447,6 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		t.Fatalf("Windows checksum writer does not produce deterministic LF-terminated ASCII: shell=%q run=%q", windowsPackage.Shell, windowsPackage.Run)
 	}
 
-	licenseMatrix := decodeMatrix(t, wf.Jobs["license"].Strategy.Matrix)
-	expandedJobs := 1 + 1 + len(licenseMatrix.Include) + len(matrix.Include) + 1
-	if expandedJobs != 11 {
-		t.Fatalf("reusable quality expands to %d jobs, want 11", expandedJobs)
-	}
-
 	for _, command := range []string{"go test ./...", "go vet ./...", "scripts/vuln-check.sh", "go test -race ./...", "scripts/historical-transfer.sh", "scripts/secret-service-ci.sh"} {
 		if !jobRunsExact(wf.Jobs["source-quality"], command) {
 			t.Fatalf("source-quality missing %q", command)
@@ -468,6 +463,55 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 	assertNeeds(t, "reusable e2e-gate", gate, "resolve", "source-quality", "license", "native")
 	if len(gate.Steps) != 1 || gate.Steps[0].Name != "Require every upstream quality stage" {
 		t.Fatalf("e2e-gate must only require every upstream stage: %+v", gate.Steps)
+	}
+}
+
+func TestLicenseChecksShareTheNativeMacAndBlockTheQualityGate(t *testing.T) {
+	wf := readWorkflow(t, "../.github/workflows/reusable-quality.yml")
+	license := wf.Jobs["license"]
+	want := []map[string]string{
+		{"os": "linux", "runner": "ubuntu-latest"},
+		{"os": "windows", "runner": "windows-latest"},
+	}
+	if got := decodeMatrix(t, license.Strategy.Matrix).Include; !reflect.DeepEqual(got, want) || license.RunsOn != "${{ matrix.runner }}" {
+		t.Fatalf("standalone license checks must run only on Linux and Windows, got %v on %q", got, license.RunsOn)
+	}
+	for jobID, condition := range map[string]string{"license": "", "native": "matrix.id == 'darwin-arm64'"} {
+		job := wf.Jobs[jobID]
+		step := namedStep(t, job, "Check dependency licenses")
+		if step.If != condition || step.Shell != "bash" || step.Run != "scripts/license-check.sh" ||
+			step.ContinueOnError || job.AllowFailure {
+			t.Fatalf("%s must enforce the license check with condition %q", jobID, condition)
+		}
+	}
+
+	// Execute the actual gate scripts with each possible source of a license failure.
+	e2eGate := wf.Jobs["e2e-gate"]
+	qualityGate := readWorkflow(t, "../.github/workflows/ci.yml").Jobs["quality-gate"]
+	inner := namedStep(t, e2eGate, "Require every upstream quality stage")
+	outer := namedStep(t, qualityGate, "Require every reusable quality job")
+	if inner.Env["NATIVE_RESULT"] != "${{ needs.native.result }}" || inner.Env["LICENSE_RESULT"] != "${{ needs.license.result }}" ||
+		e2eGate.AllowFailure || qualityGate.AllowFailure || inner.ContinueOnError || outer.ContinueOnError {
+		t.Fatal("both license paths must feed the required gates")
+	}
+	for _, failed := range []string{"", "LICENSE_RESULT", "NATIVE_RESULT"} {
+		cmd := exec.Command("bash", "-c", inner.Run)
+		for key := range inner.Env {
+			value := "success"
+			if key == failed {
+				value = "failure"
+			}
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+		result := "success"
+		if err := cmd.Run(); err != nil {
+			result = "failure"
+		}
+		gate := exec.Command("bash", "-c", outer.Run)
+		gate.Env = []string{"QUALITY_RESULT=" + result}
+		if err := gate.Run(); (err == nil) != (failed == "") {
+			t.Fatalf("failed stage %q, reusable result %q, quality gate error %v", failed, result, err)
+		}
 	}
 }
 

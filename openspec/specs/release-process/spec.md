@@ -33,6 +33,12 @@ build and real-backend smoke test for all five release targets
 - **WHEN** a pull request is titled `Update readme`
 - **THEN** the `pr-title` check fails and the pull request cannot merge
 
+#### Scenario: macOS dependency license check
+
+- **WHEN** CI checks a pull request
+- **THEN** the `darwin-arm64` job checks licenses and builds on the same Mac
+- **AND** a license failure fails that job and blocks `quality-gate`
+
 ### Requirement: Version planning
 
 On every push to `main`, the `release-please` job SHALL run Release Please
