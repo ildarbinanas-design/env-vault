@@ -8,8 +8,8 @@ without remembering a flag on each run.
 
 ## What Changes
 
-- **BREAKING** Replace exact injected values in child stdout and stderr by
-  default. Provide `exec --no-mask` for direct, byte-preserving streams.
+- **BREAKING** Mask injected values and their common Base64, hex and URL
+  representations on child stdout and stderr by default. Provide `exec --no-mask` for direct, byte-preserving streams.
 - Document migration for binary, interactive and structured output consumers.
 
 ## Capabilities

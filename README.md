@@ -1,8 +1,12 @@
 # env-vault
 
-Run a command with secrets from the operating system keychain injected into its
-environment. Profiles store only secret names and environment mappings in YAML.
-Secret values stay out of shell history and plaintext config.
+Run a trusted command with secrets from the operating system keychain in its
+environment. Profiles store only names and environment mappings in YAML.
+
+By default, `exec` replaces injected values and their common Base64, hex and
+URL encodings with `[REDACTED]` in the command's stdout and stderr. The command
+still receives the original values and can send them elsewhere.
+[Check compatibility with existing scripts](#migrating-scripts-that-use-exec).
 
 env-vault is an independent Go CLI at
 `github.com/ildarbinanas-design/env-vault`, unaffiliated with any employer,
@@ -126,9 +130,18 @@ asks you to reduce the size or number of secrets.
 
 ### Migrating scripts that use `exec`
 
-By default, `exec` replaces exact byte matches of nonempty values it injects
-with `[REDACTED]`. It checks child stdout and stderr separately, even across
-writes. With no values to mask, the child inherits both streams directly.
+Keep the default for logs and test runs. A program can print a credential in
+several forms. For example, these all represent the ordinary word `кот`
+("cat" in Russian) in UTF-8. Anyone can reverse the encoding without a password.
+
+| Text | Base64 | Hex | URL encoding |
+|---|---|---|---|
+| `кот` | `0LrQvtGC` | `d0bad0bed182` | `%D0%BA%D0%BE%D1%82` |
+
+`exec` looks for exact matches of each nonempty injected value and its
+[supported encodings](docs/security.md#child-output). It checks stdout and
+stderr separately, even across writes. With no values to mask, the child
+inherits both streams directly.
 
 Masking uses pipes, so interactive programs may lose terminal detection.
 Even short matches can change unrelated text, invalidate JSON or corrupt
@@ -141,8 +154,7 @@ env-vault exec dev --no-mask -- make test   # Allow raw output on both streams
 ```
 
 Raw output can expose credentials in terminals and logs. Even with masking,
-encoded or partial values and data sent elsewhere can leak. See
-[masking limits](docs/security.md#child-output).
+fragments, other transformations and data sent elsewhere can leak.
 
 ### How values move
 

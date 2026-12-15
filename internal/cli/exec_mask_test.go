@@ -118,3 +118,21 @@ func TestExecMaskSharedDestination(t *testing.T) {
 		t.Fatal("expected four masked values and the original child status")
 	}
 }
+
+func TestExecMaskChildEnvironmentEncoding(t *testing.T) {
+	setupExecMetadata(t)
+	// Windows builds a UTF-16 environment, replacing each invalid UTF-8
+	// byte. On Unix the same child receives the original bytes instead.
+	value := testutil.EphemeralValue(t) + "\xff\xfe" + testutil.EphemeralValue(t)
+	var dst bytes.Buffer
+	app := newApp(strings.NewReader(""), &dst, &dst)
+	app.currentEnv = []string{"MASK_PARENT=inherited"}
+	app.wrapStore = func(base secretstore.Store) secretstore.Store {
+		return execMaskStore{base, map[string]string{"value": value}}
+	}
+	code := app.run([]string{"exec", "--secret", "value:MASK_PROFILE", "--secret", "value:MASK_DIRECT",
+		"--", os.Args[0], "-test.run=^TestExecMaskChild$", "--", "exec-mask-child", "plain"})
+	if code != 7 || strings.Count(dst.String(), "[REDACTED]") != 4 {
+		t.Fatal("child-visible value escaped the filter")
+	}
+}

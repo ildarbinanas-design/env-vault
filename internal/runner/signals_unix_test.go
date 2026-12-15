@@ -18,7 +18,35 @@ import (
 	"time"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
+	"github.com/ildarbinanas-design/env-vault/internal/testutil"
 )
+
+func TestMaskedClosedPipePreservesChildStatus(t *testing.T) {
+	if os.Getenv("ENV_VAULT_CLOSED_PIPE_TEST") == "1" {
+		value := testutil.EphemeralValue(t)
+		result := ResolveResult{Env: []string{"MASK_PIPE=" + value}, Secrets: []ResolvedSecret{{Env: "MASK_PIPE"}}}
+		code, err := (CommandRunner{Stdout: os.Stdout}).RunResolved(context.Background(),
+			[]string{"sh", "-c", "echo progress; exit 7"}, result, false)
+		if err != nil {
+			os.Exit(1)
+		}
+		os.Exit(code)
+	}
+	read, write, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read.Close()
+	defer write.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMaskedClosedPipePreservesChildStatus$")
+	cmd.Env = []string{"ENV_VAULT_CLOSED_PIPE_TEST=1", "PATH=/usr/bin:/bin"}
+	cmd.Stdout = write
+	if err := cmd.Run(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 7 {
+		t.Fatal("a closed output pipe lost the direct child's exit status")
+	}
+}
 
 func TestChildKilledBySignalReportsTheSignal(t *testing.T) {
 	var stdout, stderr bytes.Buffer

@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/ildarbinanas-design/env-vault/internal/testutil"
 )
@@ -98,5 +99,74 @@ func TestMaskWriteFailure(t *testing.T) {
 	}
 	if err := w.finish(); !errors.Is(err, io.ErrShortWrite) {
 		t.Fatal("final write failure not reported")
+	}
+}
+
+func TestMaskInterruptedStream(t *testing.T) {
+	value := testutil.EphemeralValue(t)
+	var dst bytes.Buffer
+	w := newMaskWriter(&dst, []pattern{compilePattern(value)})
+	src := io.MultiReader(strings.NewReader("log: "+value[:len(value)-1]), iotest.ErrReader(io.ErrClosedPipe))
+	if _, err := io.Copy(w, src); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatal("expected a stream read error")
+	}
+	if w.finish() != nil || dst.String() != "log: " {
+		t.Fatal("released unresolved bytes after an interrupted read")
+	}
+}
+
+func TestMaskRepresentationsAcrossWrites(t *testing.T) {
+	value := "Mixed Case/" + testutil.EphemeralValue(t)
+	r := ResolveResult{
+		Env:     []string{"ONE=" + value, "TWO=" + value, "EMPTY=", "OTHER=public"},
+		Secrets: []ResolvedSecret{{Env: "ONE"}, {Env: "TWO"}, {Env: "EMPTY"}},
+	}
+	patterns := maskPatterns(r)
+	seen := map[string]bool{}
+	for _, p := range patterns {
+		if p.value == "" || seen[p.value] {
+			t.Fatal("empty or duplicate pattern")
+		}
+		seen[p.value] = true
+	}
+	for _, form := range representations(value) {
+		var dst bytes.Buffer
+		w := newMaskWriter(&dst, patterns)
+		for i := range len(form) {
+			if _, err := w.Write([]byte{form[i]}); err != nil {
+				t.Fatal("encoded write failed")
+			}
+		}
+		if w.finish() != nil || dst.String() != maskMarker {
+			t.Fatal("split encoded value leaked")
+		}
+	}
+	var dst bytes.Buffer
+	w := newMaskWriter(&dst, patterns)
+	lookalike := "public mixed+case%2f" + strings.ToLower(value[len("Mixed Case/"):])
+	if _, err := w.Write([]byte(lookalike)); err != nil || w.finish() != nil || dst.String() != lookalike {
+		t.Fatal("changed the case of unescaped letters or masked an inherited value")
+	}
+}
+
+func BenchmarkMaskLog(b *testing.B) {
+	for _, count := range []int{1, 8} {
+		b.Run(string(rune('0'+count)), func(b *testing.B) {
+			r := ResolveResult{}
+			for i := range count {
+				key := "TOKEN_" + string(rune('A'+i))
+				r.Secrets = append(r.Secrets, ResolvedSecret{Env: key})
+				r.Env = append(r.Env, key+"="+testutil.EphemeralValue(b))
+			}
+			data := bytes.Repeat([]byte("build step 2: processing request 200 OK\n"), 800)
+			w := newMaskWriter(io.Discard, maskPatterns(r))
+			b.SetBytes(int64(len(data)))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := w.Write(data); err != nil {
+					b.Fatal("write failed")
+				}
+			}
+		})
 	}
 }

@@ -53,15 +53,24 @@ terminal state.
 ## Child output
 
 Only run trusted commands. The child receives the original values and can
-forward them. By default, `exec` replaces exact byte matches of nonempty
-values it injects with `[REDACTED]` on child stdout and stderr. This includes
-one-byte matches and matches in binary data, even across writes to the same
-stream. Short values can also match unrelated output.
+forward them. By default, `exec` checks stdout and stderr for these forms of
+each nonempty value injected for this run.
 
-The filter does not decode Base64, hex or escaped text, recognize fragments,
-or reconstruct a value split across stdout and stderr. It does not look up
-other stored secrets or mask inherited variables by name. Files written
-directly by the child, network traffic and other channels bypass the filter.
+- The original bytes, including one-byte values and matches in binary data.
+- Standard and URL-safe Base64, with or without padding.
+- Lowercase or uppercase hex, with no prefix or with `0x` or `0X`.
+- URL query escaping (spaces become `+`), URL path segment escaping (spaces
+  become `%20`), and every byte written as a percent escape. The hex digits
+  in the escapes can be all uppercase or all lowercase. Unescaped letters
+  keep their original case.
+
+Matches must be contiguous in one stream, even if they span several writes.
+Overlapping matches produce a single `[REDACTED]`. Short matches can change
+unrelated output. The filter does not reconstruct fragments split across
+streams. Other transformations, such as Base64 of a larger message that
+includes the value, can escape detection. The filter does not search for
+other stored secrets or inherited variables. Files written directly by the
+child, network traffic and other channels bypass the filter.
 
 `exec --no-mask` restores direct output for a command that needs a terminal
 or byte-for-byte output. Any value the child prints can then reach logs,

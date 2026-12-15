@@ -8,15 +8,19 @@ in every invocation that omits the switch.
 
 ## Goals / Non-Goals
 
-Mask the exact bytes injected by the resolver in either output stream.
+Mask literal values and a finite set of reversible encodings in either stream.
 Preserve stdin, termination, metadata and unrelated bytes. The child remains
-trusted. Encodings, file writes and deliberate disclosure are outside scope.
+trusted. Arbitrary transformations, files and deliberate disclosure stay outside scope.
 
 ## Decisions
 
-Use the values already read during resolution. Track partial matches across
+Use the values already read during resolution. Generate and deduplicate
+representations once. Keep ordinary letter case when varying percent escapes.
+Use the actual child-visible representation on Windows as well. Track partial matches across
 writes independently for each stream. Release unrelated output promptly,
 coalesce overlaps and flush remaining bytes before reporting the result.
+Discard an unresolved suffix on a read failure. A closed destination must
+not terminate the parent before it can observe the child status.
 Line-based replacement would miss multiline values and delay progress output.
 Keep a direct path for raw mode and invocations without injected values.
 

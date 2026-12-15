@@ -589,7 +589,7 @@ func (a *App) execCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "exec [<profile>] [--secret <secret-name:ENV_NAME> ...] [--override-env] [--clean-env] [--no-mask] -- <cmd> [args...]",
 		Short: "Execute a command with secrets injected through environment variables",
-		Long:  "Inject secrets and mask their exact values in child stdout and stderr by default.\nUse --no-mask only with trusted commands that require raw bytes or a terminal.",
+		Long:  "Mask injected values and common Base64, hex and URL forms in child stdout and stderr by default.\nUse --no-mask only with trusted commands that require raw bytes or a terminal.",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dash := cmd.ArgsLenAtDash()

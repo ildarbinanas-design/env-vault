@@ -40,20 +40,7 @@ func (r CommandRunner) RunResolved(ctx context.Context, argv []string, resolved 
 	if noMask || len(resolved.Secrets) == 0 {
 		return r.Run(ctx, argv, resolved.Env)
 	}
-	targets := make(map[string]bool, len(resolved.Secrets))
-	for _, s := range resolved.Secrets {
-		targets[s.Env] = true
-	}
-	seen := make(map[string]bool)
-	var patterns []pattern
-	for _, entry := range resolved.Env {
-		key, value, ok := strings.Cut(entry, "=")
-		if ok && targets[key] && value != "" && !seen[value] {
-			seen[value] = true
-			patterns = append(patterns, compilePattern(value))
-		}
-	}
-	return r.run(ctx, argv, resolved.Env, patterns)
+	return r.run(ctx, argv, resolved.Env, maskPatterns(resolved))
 }
 
 // Separate filters create two copy goroutines even when both streams go to
@@ -80,6 +67,8 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	cmd.Stderr = r.Stderr
 	var filters []*maskWriter
 	if len(patterns) != 0 {
+		stopPipe := handleBrokenPipe()
+		defer stopPipe()
 		if r.Stdout != nil && reflect.ValueOf(r.Stdout).Comparable() && r.Stdout == r.Stderr {
 			shared := &sharedWriter{dst: r.Stdout}
 			cmd.Stdout, cmd.Stderr = shared, shared

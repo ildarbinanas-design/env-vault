@@ -43,6 +43,8 @@ type pendingByte struct {
 type maskWriter struct {
 	out        *bufio.Writer
 	patterns   []pattern
+	first      [256][]int
+	active     []int
 	matched    []int
 	ring       []pendingByte
 	head, size int
@@ -51,21 +53,58 @@ type maskWriter struct {
 
 func newMaskWriter(dst io.Writer, patterns []pattern) *maskWriter {
 	longest := 0
-	for _, p := range patterns {
+	w := &maskWriter{
+		out: bufio.NewWriter(dst), patterns: patterns,
+		matched: make([]int, len(patterns)), active: make([]int, 0, len(patterns)),
+	}
+	for i, p := range patterns {
+		b := p.value[0]
+		w.first[b] = append(w.first[b], i)
 		longest = max(longest, len(p.value))
 	}
-	return &maskWriter{
-		out: bufio.NewWriter(dst), patterns: patterns,
-		matched: make([]int, len(patterns)), ring: make([]pendingByte, longest),
+	w.ring = make([]pendingByte, longest)
+	return w
+}
+
+// os/exec copies each pipe with io.Copy. A forced pipe close is not EOF:
+// never release a possible secret prefix if the rest could not be read.
+func (w *maskWriter) ReadFrom(src io.Reader) (int64, error) {
+	n, err := io.Copy(struct{ io.Writer }{w}, src)
+	if err != nil {
+		clear(w.ring)
+		w.size = 0
+		return n, err
 	}
+	return n, w.finish()
 }
 
 func (w *maskWriter) Write(data []byte) (int, error) {
-	for i, b := range data {
+	for i := 0; i < len(data); i++ {
+		// Copy runs of bytes that cannot start a pattern in one write.
+		if w.size == 0 && len(w.first[data[i]]) == 0 {
+			start := i
+			for i+1 < len(data) && len(w.first[data[i+1]]) == 0 {
+				i++
+			}
+			if n, err := w.out.Write(data[start : i+1]); err != nil {
+				return start + n, err
+			}
+			continue
+		}
+		b := data[i]
 		w.ring[(w.head+w.size)%len(w.ring)] = pendingByte{b: b}
 		w.size++
+		// Only advance partial matches and patterns starting at this byte.
+		// KMP handles any restart of an already active pattern.
+		for _, j := range w.first[b] {
+			if w.matched[j] == 0 {
+				w.active = append(w.active, j)
+			}
+		}
 		keep := 0
-		for j, p := range w.patterns {
+		active := w.active[:0]
+		for _, j := range w.active {
+			p := w.patterns[j]
 			n := p.advance(w.matched[j], b)
 			if n == len(p.value) {
 				start := &w.ring[(w.head+w.size-n)%len(w.ring)]
@@ -73,8 +112,12 @@ func (w *maskWriter) Write(data []byte) (int, error) {
 				n = p.prefix[n-1]
 			}
 			w.matched[j] = n
+			if n > 0 {
+				active = append(active, j)
+			}
 			keep = max(keep, n)
 		}
+		w.active = active
 		if err := w.drain(keep); err != nil {
 			return i, err
 		}

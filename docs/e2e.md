@@ -60,9 +60,9 @@ the fixed prefix in the same encodings in raw test JSONL, JUnit, coverage
 reports, summaries, contracts, the failure bundle and `$GITHUB_STEP_SUMMARY`.
 It redacts matching tokens and fails the run. The invalid-passphrase test
 also checks its eight-character input locally because it lacks the prefix.
-These test checks are independent of [`exec` masking](security.md#child-output).
-The CLI matches only the exact bytes of nonempty injected values on each
-child output stream. The test scans also check the encodings listed above.
+These scans run independently of [`exec` masking](security.md#child-output).
+The CLI matches injected values and their supported encodings on each child
+output stream. The test runner also checks the artifacts that CI publishes.
 
 Every CLI subprocess has a hard deadline. Timeout cleanup terminates the
 process tree. Concurrency and signal tests use readiness files and bounded
