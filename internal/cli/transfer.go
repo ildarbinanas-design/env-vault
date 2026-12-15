@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/csv"
 	stderrors "errors"
 	"fmt"
 	"io"
@@ -39,7 +40,7 @@ const (
 func (a *App) exportCommand() *cobra.Command {
 	var outPath string
 	var force bool
-	var services []string
+	var services, literalServices []string
 	cmd := &cobra.Command{
 		Use:   "export --out <path>",
 		Short: "Write stored secret values to an encrypted container",
@@ -48,7 +49,7 @@ func (a *App) exportCommand() *cobra.Command {
 			if outPath == "" {
 				return apperrors.Usage("export", "export requires --out", "Run: env-vault export --out <path>")
 			}
-			selected, err := exportServices("export", services)
+			selected, err := exportServices("export", services, literalServices)
 			if err != nil {
 				return err
 			}
@@ -68,6 +69,11 @@ func (a *App) exportCommand() *cobra.Command {
 			}
 
 			var payload bundle.Payload
+			defer func() {
+				for _, entry := range payload.Secrets {
+					bundle.Wipe(entry.Value)
+				}
+			}()
 			reported := make([]map[string]string, 0, 16)
 			for _, service := range selected {
 				items, err := store.List(cmd.Context(), service)
@@ -122,12 +128,6 @@ func (a *App) exportCommand() *cobra.Command {
 				return a.renderer().Success("export", data, nil)
 			}
 
-			defer func() {
-				for _, entry := range payload.Secrets {
-					bundle.Wipe(entry.Value)
-				}
-			}()
-
 			passphrase, err := a.readPassphrase("export", true)
 			if err != nil {
 				return err
@@ -154,12 +154,14 @@ func (a *App) exportCommand() *cobra.Command {
 	// --service replaces the default service; here the default is always
 	// included and these are added to it. Reusing the name for the opposite
 	// relationship would be a trap.
-	cmd.Flags().StringSliceVar(&services, "with-services", nil, "keychain services to include beyond the default; comma-separated or repeated")
+	cmd.Flags().StringArrayVar(&services, "with-services", nil, "additional services, comma-separated or repeated")
+	cmd.Flags().StringArrayVar(&literalServices, "with-service", nil, "one exact additional service name, repeatable (preserves commas and spaces)")
 	return cmd
 }
 
 func (a *App) importCommand() *cobra.Command {
 	var onConflict string
+	var verifyOnly bool
 	cmd := &cobra.Command{
 		Use:   "import <path>",
 		Short: "Restore secret values from an encrypted container",
@@ -171,6 +173,9 @@ func (a *App) importCommand() *cobra.Command {
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sourcePath := args[0]
+			if verifyOnly && (a.dryRun(cmd) || cmd.Flags().Changed("on-conflict")) {
+				return apperrors.Usage("import", "--verify-only cannot be combined with --dry-run or --on-conflict", "Use --verify-only for the file alone or --dry-run to check the destination")
+			}
 			policy, err := parseConflictPolicy(onConflict)
 			if err != nil {
 				return err
@@ -197,6 +202,11 @@ func (a *App) importCommand() *cobra.Command {
 			}()
 			if err := validateImportedPayload(payload); err != nil {
 				return err
+			}
+			if verifyOnly {
+				return a.renderer().Success("import", map[string]any{
+					"verify_only": true, "version": bundle.Version, "secret_count": len(payload.Secrets),
+				}, nil)
 			}
 			for _, entry := range payload.Secrets {
 				if err := validateService(entry.Service); err != nil {
@@ -282,6 +292,7 @@ func (a *App) importCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&onConflict, "on-conflict", conflictFail, "conflict policy: fail, skip, or overwrite")
+	cmd.Flags().BoolVar(&verifyOnly, "verify-only", false, "authenticate and validate the container without accessing the destination")
 	return cmd
 }
 
@@ -289,16 +300,32 @@ func (a *App) importCommand() *cobra.Command {
 // included. Additional ones must be named explicitly, because a keychain
 // offers no way to enumerate the services an application has used.
 //
-// Values arrive already split on commas by pflag, so surrounding whitespace in
-// a list such as `--with-services a, b` is trimmed here rather than becoming
-// part of a service name.
-func exportServices(command string, extra []string) ([]string, error) {
+// Keep each flag occurrence distinct. A space after a list comma is a
+// separator, while a space at the edge of a service can change its identity.
+func exportServices(command string, lists, literals []string) ([]string, error) {
+	var extra []string
+	for _, list := range lists {
+		reader := csv.NewReader(strings.NewReader(list))
+		fields, err := reader.Read()
+		if err != nil || strings.ContainsAny(list, "\r\n") {
+			return nil, apperrors.Usage(command, "Invalid --with-services list", "Use --with-service once per exact service name")
+		}
+		for i, service := range fields {
+			_, column := reader.FieldPos(i)
+			if i > 0 && service != "" && list[column-1] == ' ' {
+				service = strings.TrimLeft(service, " ")
+			}
+			if service != strings.TrimSpace(service) {
+				return nil, apperrors.Usage(command, "Ambiguous whitespace in --with-services", "Use --with-service to preserve the exact service name")
+			}
+			extra = append(extra, service)
+		}
+	}
 	selected := []string{secretstore.DefaultService}
 	seen := map[string]struct{}{secretstore.DefaultService: {}}
-	for _, service := range extra {
-		service = strings.TrimSpace(service)
+	for _, service := range append(extra, literals...) {
 		if service == "" {
-			return nil, apperrors.Usage(command, "Empty service name in --with-services", "Remove the empty entry from the service list")
+			return nil, apperrors.Usage(command, "Empty service name", "Remove the empty entry from the service list")
 		}
 		if err := validateService(service); err != nil {
 			return nil, serviceUsage(command, err)

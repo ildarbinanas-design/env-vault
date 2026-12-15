@@ -2,7 +2,11 @@
 
 ## P0
 
-- Investigate recurring native dialogs after a locked login-keychain timeout
+- Verify the locked-read guard and recovery in a separate macOS test session
+  using the [isolated procedure](docs/e2e.md#planned-isolated-macos-session-check).
+  The adapter now checks the owning keychain before requesting data. Test
+  doubles cover refusal, deadline and retry. Confirm whether this prevents
+  recurring native dialogs after a locked login-keychain timeout
   on macOS and verify successful `exec` after recovery.
   The [v0.4.5 follow-up](docs/e2e.md#locked-macos-login-session-follow-up-2026-10-03)
   distinguished explicit cancellation (2.605 seconds) from an unattended
@@ -24,7 +28,6 @@ does not override security rules, non-goals or owner approval boundaries.
 
 - Evaluate whether GoReleaser would materially improve the working custom release and Homebrew pipeline.
 - Nexus binary publishing.
-- Shell completions.
 - Debian package.
 
 ## P2
@@ -43,6 +46,11 @@ Gated by [ADR 0013](docs/adr/0013-owner-benefit-scope.md) — same rule as P1.
   charter's "no automatic secret rotation" non-goal and is out of scope.
 
 ## Completed
+
+- Profile diagnostics, offline container verification, exact service
+  selection, encoded E2E leak checks and profile completion are implemented.
+  Homebrew distribution of completions requires the matching tap checker
+  and a new release. The macOS interactive check remains open above.
 
 - Manual macOS login-session check on 2026-10-03 using the Homebrew v0.4.3
   binary: set/check/list, explicit refusal, one-time approval, exact value

@@ -67,7 +67,9 @@ container discloses. This repository ignores its own local `.env-vault.yaml`
 and lock file, as explained in [README.md](../README.md#profiles-and-config).
 
 Export covers the default keychain service plus any service named explicitly
-with `--with-services`. A keychain cannot enumerate the services an application
+with `--with-service` (literal) or `--with-services` (list). Use the literal
+selector for names with commas or edge whitespace. Verify the planned
+selection with a dry run. A keychain cannot enumerate the services an application
 has used, so a secret stored under a custom service is silently absent from a
 container unless that service is named again on export.
 
@@ -76,6 +78,12 @@ passphrase flag, environment variable, or file. Export asks twice and compares,
 because a mistyped passphrase produces a container nobody can open. The single
 exception is stdin input while the complete insecure test-backend gate is
 active, which exists so the E2E suite can round-trip without a terminal.
+
+`import --verify-only` uses that same input policy and decrypts the payload
+in memory. It checks authentication, structure and names, then discards
+the values without consulting a destination. Its summary discloses the
+format version and record count. A valid file may still omit a service,
+exceed a destination limit or conflict with existing records.
 
 Understand what a container costs you before writing one:
 
@@ -202,6 +210,13 @@ each profile in a terminal and choose **Always Allow**:
 ```sh
 env-vault exec dev -- true
 ```
+
+Before requesting password data, env-vault checks the owning keychain of the
+matched item. A locked keychain or a failed status check stops the read
+with `BACKEND_UNAVAILABLE`. Unlock the affected keychain in Keychain Access
+and retry only after outstanding dialogs have closed. The status check and
+read share a deadline. An unlocked keychain can relock or require a separate
+item approval. A timeout ends the CLI wait without cancelling a native dialog.
 
 A non-interactive process such as a LaunchAgent may otherwise wait for an
 unanswered prompt for up to two minutes and fail with `BACKEND_UNAVAILABLE`.

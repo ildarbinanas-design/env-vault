@@ -5,6 +5,7 @@ import (
 	cryptorand "crypto/rand"
 	"crypto/sha256"
 	"debug/buildinfo"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -690,10 +691,61 @@ func TestContractNormalizationCanonicalizesOnlyConcurrentMappings(t *testing.T) 
 
 func (sc *scenario) assertNoSentinel(label string, data []byte) {
 	sc.t.Helper()
-	for _, sentinel := range sc.sentinels {
-		if bytes.Contains(data, []byte(sentinel)) {
-			sc.t.Fatalf("security invariant failed: sentinel leaked to %s", label)
+	if containsSentinel(data, sc.sentinels) {
+		sc.t.Fatalf("security invariant failed: sentinel leaked to %s", label)
+	}
+}
+
+func containsSentinel(data []byte, sentinels []string) bool {
+	for _, sentinel := range sentinels {
+		if len(data) < len(sentinel) {
+			continue
 		}
+		raw := []byte(sentinel)
+		if bytes.Contains(data, raw) {
+			return true
+		}
+		// The unpadded form also matches the start of a padded encoding.
+		for _, encoding := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
+			if len(data) >= encoding.EncodedLen(len(raw)) && bytes.Contains(data, encoding.AppendEncode(nil, raw)) {
+				return true
+			}
+		}
+		if len(data) >= hex.EncodedLen(len(raw)) {
+			encoded := hex.AppendEncode(nil, raw)
+			if bytes.Contains(data, encoded) || bytes.Contains(data, bytes.ToUpper(encoded)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestContainsSentinelEncodings(t *testing.T) {
+	sc := &scenario{t: t, suite: &suite{}}
+	generated := sc.newSentinel()
+	// Force the two Base64 alphabets to differ, even on a hex-only suffix.
+	value := generated + "\xff\xff\xff"
+	raw := []byte(value)
+	// A shortened passphrase has no marker. The scenario still knows it.
+	short := generated[len(generated)-8:]
+	values := []string{value, short}
+	for name, encoded := range map[string]string{
+		"raw":         value,
+		"standard":    base64.StdEncoding.EncodeToString(raw),
+		"rawStandard": base64.RawStdEncoding.EncodeToString(raw),
+		"url":         base64.URLEncoding.EncodeToString(raw),
+		"rawURL":      base64.RawURLEncoding.EncodeToString(raw),
+		"hex":         hex.EncodeToString(raw),
+		"upperHex":    strings.ToUpper(hex.EncodeToString(raw)),
+		"short":       base64.RawStdEncoding.EncodeToString([]byte(short)),
+	} {
+		if !containsSentinel([]byte("field="+encoded+"\n"), values) {
+			t.Errorf("missed %s encoding", name)
+		}
+	}
+	if containsSentinel([]byte(sha256Text(value)), []string{value}) {
+		t.Fatal("sentinel digest incorrectly reported as a leak")
 	}
 }
 
@@ -716,10 +768,8 @@ func scanSavedTree(root, intentionalStore string, sentinels []string) error {
 			if err != nil {
 				return err
 			}
-			for _, sentinel := range sentinels {
-				if strings.Contains(target, sentinel) {
-					return fmt.Errorf("sentinel leaked to saved symlink target %s", filepath.Base(path))
-				}
+			if containsSentinel([]byte(target), sentinels) {
+				return errors.New("sentinel leaked to saved symlink target")
 			}
 			// Do not follow links: the symlink-defense scenario intentionally
 			// leaves hostile config/lock links behind. Their target text is
@@ -747,10 +797,8 @@ func scanSavedTree(root, intentionalStore string, sentinels []string) error {
 		if err != nil {
 			return err
 		}
-		for _, sentinel := range sentinels {
-			if bytes.Contains(data, []byte(sentinel)) {
-				return fmt.Errorf("sentinel leaked to saved test file %s", filepath.Base(path))
-			}
+		if containsSentinel(data, sentinels) {
+			return errors.New("sentinel leaked to saved test file")
 		}
 		return nil
 	})
@@ -762,14 +810,15 @@ func TestSavedFileScannerCoversTestStoreSiblings(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(store), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sentinel := sentinelPrefix + "scanner_unit"
+	sentinel := (&scenario{t: t, suite: &suite{}}).newSentinel()
 	if err := os.WriteFile(store, []byte(sentinel), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := scanSavedTree(root, store, []string{sentinel}); err != nil {
 		t.Fatalf("exact intentional store must be excluded: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(store), "unexpected-backup"), []byte(sentinel), 0o600); err != nil {
+	encoded := base64.StdEncoding.AppendEncode(nil, []byte(sentinel))
+	if err := os.WriteFile(filepath.Join(filepath.Dir(store), "unexpected-backup"), encoded, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := scanSavedTree(root, store, []string{sentinel}); err == nil {
@@ -790,8 +839,8 @@ func TestSavedFileScannerCoversTestStoreSiblings(t *testing.T) {
 		if err := os.Remove(link); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(sentinel, link); err != nil {
-			t.Fatal(err)
+		if err := os.Symlink(hex.EncodeToString([]byte(sentinel)), link); err != nil {
+			t.Fatal("could not create encoded symlink fixture")
 		}
 		if err := scanSavedTree(root, store, []string{sentinel}); err == nil {
 			t.Fatal("sentinel in symlink target was not detected")
@@ -879,7 +928,12 @@ func parseEnvelopeBytes(t *testing.T, data []byte, label string) envelope {
 	if got.OK && (got.Error != nil || dataIsNull) {
 		t.Fatalf("successful envelope has invalid data/error shape: %#v", got)
 	}
-	if !got.OK && (got.Error == nil || !dataIsNull || got.Error.Code == "" || got.Error.Message == "" || got.Error.Remediation == "") {
+	profileFailure := false
+	if !got.OK && got.Command == "doctor" && !dataIsNull {
+		report := parseDataMap(t, got)
+		profileFailure = report["profile"] != nil && report["ready"] == false && report["mappings"] != nil
+	}
+	if !got.OK && (got.Error == nil || (!dataIsNull && !profileFailure) || got.Error.Code == "" || got.Error.Message == "" || got.Error.Remediation == "") {
 		t.Fatalf("error envelope has invalid data/error shape: %#v", got)
 	}
 	return got

@@ -42,14 +42,25 @@ or `pass`, and it performs no network access. The real stores are covered
 separately: after E2E, each native CI job runs `scripts/backend-smoke.sh`
 against the release binary, which stores, checks, lists, reads through `exec`,
 overwrites with `--verify`, and deletes one random value in Credential Manager,
-a throwaway macOS keychain, or `pass` with a throwaway GPG key. Each scenario creates a random
-sentinel value at runtime. The sentinel is never placed in argv and its value
-is never persisted in the repository. Tests scan stdout, stderr, normalized
-contracts, and saved fixture files; the runner also scans raw test JSONL,
-JUnit, coverage reports, summaries, contracts, the sanitized failure bundle,
-and `$GITHUB_STEP_SUMMARY`. The private test-store file is the only intentional
-secret-bearing file and is deleted with the scenario temporary directory.
-Reports retain only SHA-256 evidence that each scenario created a sentinel.
+a throwaway macOS keychain, or `pass` with a throwaway GPG key.
+On the disposable macOS runner the smoke test also locks only its temporary
+keychain, requires prompt refusal with exit 4 before child launch, unlocks
+that keychain and verifies value delivery on a new invocation.
+
+Each scenario generates random sentinels at runtime and keeps them out of
+argv and the repository. Tests scan stdout, stderr, normalized contracts,
+saved files and symlink targets for each value in plain text, standard and
+URL-safe Base64 (with or without padding), and lowercase and uppercase hex.
+URL escaping leaves the generated letters, digits and underscores unchanged.
+Only the private test-store file is exempt. It is deleted with the scenario
+temporary directory.
+
+The runner receives only SHA-256 evidence of sentinel creation. It looks for
+the fixed prefix in the same encodings in raw test JSONL, JUnit, coverage
+reports, summaries, contracts, the failure bundle and `$GITHUB_STEP_SUMMARY`.
+It redacts matching tokens and fails the run. The invalid-passphrase test
+also checks its eight-character input locally because it lacks the prefix.
+These checks cover contiguous tokens and do not filter child output in the CLI.
 
 Every CLI subprocess has a hard deadline. Timeout cleanup terminates the
 process tree. Concurrency and signal tests use readiness files and bounded
@@ -129,6 +140,7 @@ skip instead of silently dropping the platform.
 | Custom-service set/check/delete and isolation from the default-service list | `SECRET_LIFECYCLE` | `TestE2E/SECRET_LIFECYCLE` | P5 |
 | Reject positional/flag/non-stdin secret-value channels before backend access | `SECRET_VALIDATION_SECURITY` | `TestE2E/SECRET_VALIDATION_SECURITY` | P5 |
 | Profile create and duplicate create | `PROFILE_LIFECYCLE` | `TestE2E/PROFILE_LIFECYCLE` | P5 |
+| Profile completion and diagnostic readiness, missing, collision and unavailable states | `PROFILE_LIFECYCLE` | `TestE2E/PROFILE_LIFECYCLE` | P5 |
 | Add, show, and remove mappings | `PROFILE_LIFECYCLE` | `TestE2E/PROFILE_LIFECYCLE` | P5 |
 | Remove absent mapping | `PROFILE_LIFECYCLE` | `TestE2E/PROFILE_LIFECYCLE` | P5 |
 | Multiple mappings and idempotent identical add | `PROFILE_LIFECYCLE` | `TestE2E/PROFILE_LIFECYCLE` | P5 |
@@ -179,6 +191,7 @@ skip instead of silently dropping the platform.
 | Lock release after process death permits recovery | `LOCK_TIMEOUT_CRASH_INTEGRITY` | `TestE2E/LOCK_TIMEOUT_CRASH_INTEGRITY` | P5 |
 | Exported container is mode `0600` and discloses neither values nor secret names | `TRANSFER_ROUND_TRIP` | `TestE2E/TRANSFER_ROUND_TRIP` | P5 |
 | Import restores stored values into an empty backend | `TRANSFER_ROUND_TRIP` | `TestE2E/TRANSFER_ROUND_TRIP` | P5 |
+| Offline verification while records already exist | `TRANSFER_ROUND_TRIP` | `TestE2E/TRANSFER_ROUND_TRIP` | P5 |
 | Wrong passphrase and rewritten authenticated header both fail closed with `BUNDLE_AUTH_FAILED` | `TRANSFER_REJECTS_TAMPERING` | `TestE2E/TRANSFER_REJECTS_TAMPERING` | P5 |
 | Malformed container reports `BUNDLE_INVALID`, and export neither replaces a container without `--force` nor writes during a dry run | `TRANSFER_REJECTS_TAMPERING` | `TestE2E/TRANSFER_REJECTS_TAMPERING` | P5 |
 | Unique sentinel per scenario and no output/artifact leakage | all scenarios | `TestE2E/*` plus runner leak gate | P5 |
@@ -441,16 +454,26 @@ problem and verification of successful `exec` after recovery remain open in
 ## Planned isolated macOS session check
 
 This follow-up to the [recorded observations](#locked-macos-login-session-follow-up-2026-10-03)
-has not been run; [P0 remains open](../backlog.md#p0).
+has not been run. [P0 remains open](../backlog.md#p0). The adapter tests use
+fake item references and a simulated clock. They cannot establish how the
+login session handles native dialogs, including a relock between the status
+check and the password request.
 
 - Use a separate macOS test account and its login keychain. Create a disposable
   record with a runtime-generated value supplied through a hidden prompt or
-  stdin; leave the owner's working keychain untouched.
-- Confirm the test keychain is locked before each attempt. Check explicit
-  Cancel, then separately leave a request unanswered through the two-minute
-  backend timeout. Start the next attempt only after earlier dialogs close.
-- After access is restored and dialogs have closed, verify that `exec`
-  successfully runs its child without printing the injected value.
+  stdin. Leave the owner's working keychain untouched. Record the test
+  account's initial lock state, default keychain and search list.
+- Confirm that the keychain containing the disposable item is locked.
+  Run `exec` with that item mapped. Expect exit 4, `BACKEND_UNAVAILABLE`,
+  unlock guidance and no child, without an unlock prompt or a two-minute
+  wait. Check that the keychain remains locked and no dialog appears after
+  exit. Repeat for an optional mapping only if no dialog appeared.
+- Unlock the test keychain manually. Run a fresh `exec`, approve ordinary
+  item access if prompted, and verify that the child starts, checks the
+  injected value in memory and exits successfully without printing it.
+- If testing an unrelated access prompt on an unlocked item, record explicit
+  cancellation and an unattended timeout as separate cases. A timeout does
+  not dismiss a system dialog. Start no further attempt while one is open.
 - Record elapsed time, exit code, structured error and remediation, whether
   the child started, the operator's actions, and whether dialogs remained or
   reappeared. Do not record secret values or their digests.

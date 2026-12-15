@@ -29,7 +29,8 @@ var (
 	ErrTimeout = errors.New("secret backend did not respond in time")
 	// ErrUnreadable reports a record the backend lists but refused to return,
 	// for example after a denied macOS Keychain prompt or a locked keychain.
-	ErrUnreadable = errors.New("secret exists but the backend did not return it")
+	ErrUnreadable     = errors.New("secret exists but the backend did not return it")
+	ErrKeychainLocked = errors.New("the keychain containing the item is locked")
 	// ErrValueTooLarge reports a value beyond the common or backend write limit.
 	ErrValueTooLarge = errors.New("secret value is larger than the backend stores")
 	// ErrPassServiceSlash reports a service name the pass backend cannot keep
@@ -42,6 +43,7 @@ const (
 	PassBackendRemediation       = "install pass or use another supported OS keychain backend."
 	TimeoutBackendRemediation    = "Answer the system keychain prompt or unlock the keychain, then retry"
 	UnreadableBackendRemediation = "Allow env-vault in the system keychain prompt or unlock the keychain, then retry"
+	LockedKeychainRemediation    = "Unlock the keychain containing this item in Keychain Access, then retry"
 	PassServiceRemediation       = "Use a service name without a slash with the pass backend"
 )
 
@@ -51,6 +53,8 @@ func BackendRemediation(err error) string {
 		return "Inspect duplicate records in the OS keychain; env-vault will not choose or repair them automatically"
 	case errors.Is(err, ErrTimeout):
 		return TimeoutBackendRemediation
+	case errors.Is(err, ErrKeychainLocked):
+		return LockedKeychainRemediation
 	case errors.Is(err, ErrUnreadable):
 		return UnreadableBackendRemediation
 	case errors.Is(err, ErrPassServiceSlash):

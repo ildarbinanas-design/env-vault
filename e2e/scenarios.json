@@ -61,7 +61,7 @@
     {
       "id": "PROFILE_LIFECYCLE",
       "feature": "profile.lifecycle",
-      "requirement": "Profile create, duplicate create, multiple adds, show, removes, and missing remove persist across processes.",
+      "requirement": "Profile mutations persist across processes. Completion suggests the profile and doctor reports all missing entries, collisions, unknown presence and readiness.",
       "go_test": "TestE2E/PROFILE_LIFECYCLE",
       "platforms": ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64"],
       "critical": true
@@ -183,7 +183,7 @@
     {
       "id": "TRANSFER_ROUND_TRIP",
       "feature": "transfer.export-import-round-trip",
-      "requirement": "export seals stored secret values into a mode 0600 container that discloses neither the values nor the secret names, and import restores them into an empty backend.",
+      "requirement": "Export seals values into a mode 0600 container without plaintext values or names. Verification reports only format and count before import restores the entries.",
       "go_test": "TestE2E/TRANSFER_ROUND_TRIP",
       "platforms": ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64"],
       "critical": true

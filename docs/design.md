@@ -43,6 +43,18 @@ that `List` uses, so metadata commands never decrypt a value and, on macOS,
 never ask for Keychain access to an item. `pass` stays last in the backend
 allowlist so that discovery prefers the native OS stores.
 
+On macOS a native value read resolves the generic password reference once.
+The adapter checks its owning keychain and uses the same reference for data
+under one deadline. This avoids starting an unlock request for a known
+locked keychain. The deprecated SecKeychain APIs apply to the existing
+file-based stores. Relocking after the probe and normal access-control
+dialogs remain possible. No global prompt policy is changed.
+
+Profile diagnostics query existence once per distinct name, preserving each
+backend's name comparisons. They discard partial presence information after
+a backend error. Shell completion uses only validated configuration and
+offers a restricted subset of profile names safe to pass to a shell.
+
 The record ID is derived from the service and name only. A value-derived
 digest, a keyed MAC, and backend modification times were rejected for #77:
 the first allows offline guessing of low-entropy values, and all of them
@@ -76,9 +88,10 @@ The format and its threat model are decided in
 [ADR 0010](adr/0010-encrypted-secret-transfer-container.md). The container
 carries values only: `.env-vault.yaml` holds no values and is already
 portable, so copying mappings into the container would only widen what a
-leaked container discloses. The flag that adds services to an export is
-deliberately not called `--service`: on `secret set` that name replaces the
-default service, whereas export always includes the default.
+leaked container discloses. Both the literal `--with-service` and the list
+`--with-services` add to the default service. Verification shares import's
+authenticated parser and generic name checks. It exits before the backend
+stage, so the file can be checked even on the machine that just exported it.
 
 ## Generic scope
 

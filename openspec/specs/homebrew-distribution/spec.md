@@ -36,7 +36,8 @@ and for intel. Every `url` SHALL point to
 `https://github.com/ildarbinanas-design/env-vault/releases/download/vX.Y.Z/env-vault-<target>.tar.gz`
 and every `sha256` SHALL equal the published sidecar checksum. `install` SHALL
 install the `env-vault` binary into `bin` and `README.md`, `LICENSE` and
-`THIRD_PARTY_NOTICES.md` into `doc`.
+`THIRD_PARTY_NOTICES.md` into `doc`. The updated formula SHALL generate and install bash,
+zsh and fish completion scripts from the installed binary.
 
 #### Scenario: Hand-edited formula
 
@@ -69,7 +70,8 @@ of these job groups pass:
   complete formula with its reviewed template after substituting only the
   version and the four checksums downloaded from the release's published
   sidecars. Versions up to 0.4.3 SHALL use the frozen version-only template;
-  later versions SHALL use the current template. The checker SHALL NOT
+  versions 0.4.4 through 0.4.9 SHALL use the frozen profile-test template;
+  later versions SHALL use the template with shell completion. The checker SHALL NOT
   evaluate the formula's Ruby.
 
 #### Scenario: Generated formula from a new release

@@ -73,6 +73,7 @@ func (app *App) run(args []string) int {
 
 func (app *App) runStatus(args []string) (int, os.Signal) {
 	root := app.rootCommand()
+	registerProfileCompletions(root, args)
 	root.SetArgs(args)
 	if err := root.Execute(); err != nil {
 		if !app.metadataReady {
@@ -670,12 +671,16 @@ func (a *App) execCommand() *cobra.Command {
 }
 
 func (a *App) doctorCommand() *cobra.Command {
-	return &cobra.Command{
+	var profile string
+	cmd := &cobra.Command{
 		Use:   "doctor",
 		Short: "Check non-secret env-vault configuration and backend status",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, cfgPath, cfgExists, cfgErr := config.LoadForRead(a.configPath)
+			if cmd.Flags().Changed("profile") && profile == "" {
+				return apperrors.Usage("doctor", "Profile name is empty", "Run: env-vault doctor --profile <name>")
+			}
+			cfg, cfgPath, cfgExists, cfgErr := config.LoadForRead(a.configPath)
 			warnings := []string{}
 			if cfgErr != nil {
 				if appErr, ok := apperrors.From(cfgErr); ok {
@@ -688,6 +693,13 @@ func (a *App) doctorCommand() *cobra.Command {
 				backend = "test"
 			} else if os.Getenv(teststore.BackendEnv) == "pass" {
 				backend = "pass"
+			}
+			if profile != "" {
+				selected, ok := cfg.Profiles[profile]
+				if !ok {
+					return apperrors.New("doctor", apperrors.CodeProfileNotFound, "Profile not found: "+profile, "Check the profile name and selected config", apperrors.ExitUsage)
+				}
+				return a.doctorProfile(cmd.Context(), cfgPath, profile, backend, selected.Secrets)
 			}
 			store, err := a.store("doctor")
 			if err != nil {
@@ -703,6 +715,8 @@ func (a *App) doctorCommand() *cobra.Command {
 			}, warnings)
 		},
 	}
+	cmd.Flags().StringVar(&profile, "profile", "", "check a profile against backend metadata and the inherited environment")
+	return cmd
 }
 
 func (a *App) store(command string) (secretstore.Store, error) {

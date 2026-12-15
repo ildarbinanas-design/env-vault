@@ -363,6 +363,11 @@ func testProfileLifecycle(sc *scenario) {
 	for _, mapping := range []string{"team/one:TOKEN_ONE", "team/two:TOKEN_TWO", "team/three:TOKEN_THREE"} {
 		wantExit(sc.t, sc.run("--json", "--config", config, "profile", "add", "dev", mapping), 0)
 	}
+	complete := sc.run("__completeNoDesc", "--config", config, "exec", "de")
+	wantExit(sc.t, complete, 0)
+	wantContains(sc.t, complete.Stdout, "dev\n", "profile completion")
+	wantNotContains(sc.t, complete.Stdout, "team/", "completion")
+	testProfileReadiness(sc, config)
 	// Adding an identical mapping is idempotent.
 	wantExit(sc.t, sc.run("--json", "--config", config, "profile", "add", "dev", "team/one:TOKEN_ONE"), 0)
 	show := sc.run("--json", "--config", config, "profile", "show", "dev")
@@ -390,6 +395,29 @@ func testProfileLifecycle(sc *scenario) {
 	if err := json.Unmarshal(parseEnvelope(sc.t, final).Data, &data); err != nil || len(data.Secrets) != 1 || data.Secrets[0].Env != "TOKEN_ONE" {
 		sc.t.Fatalf("profile remove did not persist: %#v err=%v", data, err)
 	}
+	ready := sc.run("--config", config, "doctor", "--profile", "dev")
+	wantExit(sc.t, ready, 0)
+	wantContains(sc.t, ready.Stdout, "ready=true", "profile readiness")
+}
+
+func testProfileReadiness(sc *scenario, config string) {
+	sc.t.Helper()
+	setSecret(sc, "team/one", sc.sentinels[0])
+	args := []string{"--json", "--config", config, "doctor", "--profile", "dev"}
+	result := sc.runWith(runOptions{env: map[string]string{"TOKEN_ONE": "inherited"}}, args...)
+	wantExit(sc.t, result, 3)
+	env := parseEnvelope(sc.t, result)
+	report := parseDataMap(sc.t, env)
+	rows, _ := report["mappings"].([]any)
+	if env.Error == nil || env.Error.Code != "MISSING_SECRET" || report["ready"] != false || len(rows) != 3 ||
+		rows[0].(map[string]any)["env_collision"] != true || rows[0].(map[string]any)["presence"] != "present" ||
+		rows[1].(map[string]any)["presence"] != "missing" || rows[2].(map[string]any)["presence"] != "missing" {
+		sc.t.Fatal("profile report omitted a collision or missing entry")
+	}
+	unavailable := sc.runWith(runOptions{unset: []string{"ENV_VAULT_ALLOW_INSECURE_TEST_BACKEND"}}, args...)
+	wantExit(sc.t, unavailable, 4)
+	wantContains(sc.t, unavailable.Stdout, `"presence":"unknown"`, "unavailable profile")
+	wantNotContains(sc.t, unavailable.Stdout, `"presence":"missing"`, "unavailable profile")
 }
 
 func testProfileTargetsCheckSecret(sc *scenario) {
@@ -1006,8 +1034,14 @@ func testTransferRoundTrip(sc *scenario) {
 		}
 	}
 
-	// Drop the stored value so the import has to restore it rather than
-	// finding it already present.
+	// Offline verification must succeed even when a normal import would conflict.
+	verify := sc.runWith(runOptions{stdin: []byte(containerPassphrase + "\n")}, "--json", "import", "--verify-only", container)
+	wantExit(sc.t, verify, 0)
+	summary := parseDataMap(sc.t, parseEnvelope(sc.t, verify))
+	if len(summary) != 3 || summary["verify_only"] != true || summary["version"] != float64(1) || summary["secret_count"] != float64(1) {
+		sc.t.Fatal("unexpected offline verification summary")
+	}
+	// Remove the existing entry so import has to restore it.
 	wantExit(sc.t, sc.run("--json", "secret", "delete", "team/token", "--confirm", "team/token"), 0)
 	wantExit(sc.t, sc.run("--json", "secret", "check", "team/token"), 3)
 
@@ -1050,6 +1084,8 @@ func testTransferRejectsTampering(sc *scenario) {
 	}
 	for _, args := range [][]string{
 		{"--json", "export", "--out", container, "--with-services", "bad/../service"},
+		{"--json", "export", "--out", container, "--with-services", "named "},
+		{"--json", "import", container, "--verify-only", "--dry-run"},
 		{"--json", "import", container, "--on-conflict", "unknown"},
 	} {
 		wantExit(sc.t, sc.run(args...), 2)
@@ -1059,7 +1095,7 @@ func testTransferRejectsTampering(sc *scenario) {
 
 	wantExit(sc.t, sc.runWith(runOptions{stdin: []byte(secret + "\n")}, "--json", "secret", "set", "team/token", "--stdin"), 0)
 	wantExit(sc.t, sc.runWith(runOptions{stdin: []byte(containerPassphrase + "\n")},
-		"--json", "export", "--out", container, "--with-services", "named,env-vault,named"), 0)
+		"--json", "export", "--out", container, "--with-services", "named, env-vault,named", "--with-service", "named "), 0)
 
 	wrongPassphrase := sc.runWith(runOptions{stdin: []byte(sc.newSentinel() + "\n")},
 		"--json", "import", container)
