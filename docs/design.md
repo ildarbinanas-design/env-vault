@@ -97,6 +97,39 @@ error after that delay. The direct child's runtime is unrestricted.
 With `--no-mask` before `--`, or no values to mask, the child inherits both
 output streams directly.
 
+### Output masking performance
+
+The cost depends on how much the child prints and how many patterns match
+the start of the bytes it prints. For a quiet command the difference was
+within a fraction of a millisecond. A program that mostly copies data can
+spend much of its time filtering. A long build that prints the same number
+of bytes can spend most of its time compiling.
+
+Median elapsed time on an Apple M4 Pro, macOS arm64, Go 1.26.8, 15 December
+2026. Both columns include CLI startup, resolution and the child process.
+
+| Output | Secrets | Runs per mode | Raw (`--no-mask`) | Masked (default) |
+|---|---:|---:|---:|---:|
+| 4 KiB | 1 | 17 | 8.46 ms | 8.87 ms |
+| 4 KiB | 8 | 17 | 9.26 ms | 9.06 ms |
+| 1 MiB | 1 | 9 | 9.14 ms | 11.67 ms |
+| 1 MiB | 8 | 9 | 10.83 ms | 27.34 ms |
+| 8 MiB | 1 | 5 | 10.66 ms | 33.44 ms |
+| 8 MiB | 8 | 5 | 11.01 ms | 158.52 ms |
+
+We ran `env-vault exec` with one or eight randomly generated 43-character
+values from an isolated test store. The child, `/bin/cat`, copied a prepared
+log with no matching values. A reader drained stdout through a pipe and
+checked the byte count. We warmed up each mode once and alternated their
+order. These timings exclude Keychain access, terminal drawing and the
+cost of replacing frequent matches. Small differences can be noise.
+
+To isolate the matcher from process startup, run
+`go test -run '^$' -bench '^BenchmarkMaskLog' -benchmem ./internal/runner`.
+Three runs processed 397–629 MB/s with one secret and 70–116 MB/s with
+eight. The steady-state write loop allocated no memory per operation.
+Actual throughput depends on the values and the log contents.
+
 ## Transfer container
 
 The format and its threat model are decided in

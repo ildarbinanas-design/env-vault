@@ -156,6 +156,11 @@ env-vault exec dev --no-mask -- make test   # Allow raw output on both streams
 Raw output can expose credentials in terminals and logs. Even with masking,
 fragments, other transformations and data sent elsewhere can leak.
 
+On an M4 Pro, masking added under half a millisecond for 4 KiB of output.
+For 8 MiB of logs it added about 23 ms with one secret or 148 ms with eight.
+See [how we measured the overhead](docs/design.md#output-masking-performance)
+before estimating the cost for your command.
+
 ### How values move
 
 ```mermaid
