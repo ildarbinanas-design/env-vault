@@ -12,7 +12,7 @@ and `secret-transfer`.
 
 ### Requirement: Command surface
 
-env-vault SHALL provide exactly these commands: `version`, `secret set`,
+env-vault SHALL provide exactly these application commands: `version`, `secret set`,
 `secret check`, `secret list`, `secret delete`, `profile create`,
 `profile add`, `profile remove`, `profile show`, `exec`, `doctor`, `export`
 and `import`, plus the root `--version` flag. env-vault SHALL NOT provide a
@@ -20,6 +20,14 @@ command that prints a stored secret value, and SHALL NOT accept a secret value
 or a transfer passphrase as a command-line argument or flag. An unknown
 command, a missing subcommand, or invocation without a command SHALL fail with
 `USAGE`.
+
+Cobra shell helpers (help, completion and its internal requests) are
+separate from application commands and their output envelope. Completion
+SHALL generate scripts for bash, zsh, fish and powershell and suggest safe
+profile identifiers from the selected config without accessing any store.
+Only names matching `^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$` SHALL be suggested
+for exec, profile show/add/remove and doctor --profile. No profile
+suggestions SHALL appear after the exec delimiter.
 
 #### Scenario: Unknown subcommand
 
@@ -30,6 +38,11 @@ command, a missing subcommand, or invocation without a command SHALL fail with
 
 - **WHEN** the user runs `env-vault` without arguments
 - **THEN** env-vault exits `2` with code `USAGE`, message `Command is required` and remediation `Run: env-vault --help`
+
+#### Scenario: Complete a profile
+
+- **WHEN** the selected file defines dev and a profile name is expected
+- **THEN** Tab can suggest dev even without a keychain session
 
 ### Requirement: Global flags
 
@@ -49,7 +62,7 @@ Every machine-readable result SHALL be one JSON object with exactly the fields
 SHALL be the UTC time in RFC 3339 format. `warnings` SHALL be an array, empty
 when there are none. On success `ok` SHALL be `true` and `error` SHALL be
 `null`. On failure `ok` SHALL be `false`, `data` SHALL be `null` (except for
-`COMMAND_FAILED`, see `exec`), and `error` SHALL hold `code`, `message` and
+`COMMAND_FAILED` and a completed `doctor --profile` report with blockers), and `error` SHALL hold `code`, `message` and
 `remediation`. The subcommand identifiers SHALL be `version`, `secret_set`,
 `secret_check`, `secret_list`, `secret_delete`, `profile_create`,
 `profile_add`, `profile_remove`, `profile_show`, `exec`, `doctor`, `export`
@@ -118,8 +131,8 @@ identical output. `--quiet` SHALL NOT suppress a machine-readable envelope.
 ### Requirement: Human output
 
 Without `--json` or `--jsonl`, a successful command SHALL write a short
-human-readable summary to stdout, and `--quiet` SHALL suppress it. A failing
-command SHALL write three lines to stderr: `code=<CODE>`,
+human-readable summary to stdout, and `--quiet` SHALL suppress it. A failing profile diagnostic SHALL include its report on stderr before
+the error. A failing command SHALL write three lines to stderr: `code=<CODE>`,
 `message=<message>` and `remediation=<remediation>`; `--quiet` SHALL NOT
 suppress them. The summaries SHALL be:
 
@@ -135,7 +148,9 @@ suppress them. The summaries SHALL be:
 | `profile remove` | `profile updated: <profile> removed <ENV>` |
 | `profile show` | `profile: <profile>`, then one `<name>:<ENV> required=<true\|false>` line per mapping |
 | `exec` | nothing; only the child's own output |
+| `doctor --profile` | profile, readiness and individual findings |
 | `doctor` | `doctor: ok`, then one `warning: <text>` line per warning |
+| `import --verify-only` | verified version and record count |
 | `export`, `import` | `ok` |
 
 Dry runs of `secret set`, `secret delete`, `profile create`, `profile add`,
@@ -165,7 +180,7 @@ listed status:
 | `CONFIRMATION_REQUIRED` | 2 | `secret delete --confirm` does not match |
 | `PROFILE_EXISTS` | 2 | `profile create` for an existing profile |
 | `PROFILE_NOT_FOUND` | 2 | the named profile does not exist |
-| `ENV_COLLISION` | 2 | an `exec` target already exists in the environment |
+| `ENV_COLLISION` | 2 | an `exec` or profile diagnostic target already exists in the environment |
 | `SECRET_EXISTS` | 2 | `import --on-conflict fail` met an existing secret |
 | `SECRET_TOO_LARGE` | 2 | a value exceeds the size limit (65536 bytes; 2560 on Windows Credential Manager) |
 | `PASSPHRASE_INVALID` | 2 | an empty, short or mismatched transfer passphrase |
@@ -297,3 +312,32 @@ the warning `secret backend unavailable`; neither SHALL fail the command.
 
 - **WHEN** the selected config file contains invalid YAML
 - **THEN** `doctor` exits `5` with `CONFIG_INVALID`
+
+### Requirement: Profile readiness by metadata
+
+`doctor --profile <name>` SHALL report the selected config, profile, backend
+availability, readiness and all missing required and optional mappings,
+inherited environment collisions (case independent) and system targets such
+as PATH and HOME. It SHALL use only metadata, without invoking a child.
+Availability is distinct from permission to retrieve values. On backend
+failure presence SHALL be unknown, never inferred missing. A blocking report
+SHALL retain data and a structured error. In descending priority use
+BACKEND_UNAVAILABLE (4), MISSING_SECRET (3), ENV_COLLISION (2). Optional
+absence and system targets alone SHALL be advisory. A missing profile SHALL
+produce PROFILE_NOT_FOUND before store access. Plain doctor remains unchanged.
+
+The report SHALL include the usual doctor fields and `profile`,
+`backend_available`, `ready` and an ordered `mappings` array. Each entry
+SHALL have `name`, `env`, `required`, `presence` (present, missing or unknown),
+`env_collision` and `system_target` (PATH or HOME, case independent).
+Readiness checks the inherited environment as for plain exec.
+
+#### Scenario: Multiple issues
+
+- **WHEN** two required entries and one optional entry are absent and a target already exists
+- **THEN** the report shows all four findings and exits 3
+
+#### Scenario: Failed metadata request
+
+- **WHEN** a profile metadata check fails
+- **THEN** the command exits 4 and does not report unknown records as missing

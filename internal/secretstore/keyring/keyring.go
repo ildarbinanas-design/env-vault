@@ -42,28 +42,31 @@ func withTimeout[T any](call func() (T, error)) (T, error) {
 }
 
 func withContextTimeout[T any](ctx context.Context, call func() (T, error)) (T, error) {
+	return withCallDeadline(ctx, func(context.Context) (T, error) { return call() })
+}
+
+// Multi-step adapters need the same deadline as their caller so that a late
+// metadata result cannot start another operation after the caller gives up.
+func withCallDeadline[T any](ctx context.Context, call func(context.Context) (T, error)) (T, error) {
 	if ctx.Err() != nil {
 		var zero T
 		return zero, secretstore.ErrTimeout
 	}
+	ctx, cancel := context.WithTimeout(ctx, backendTimeout)
+	defer cancel()
 	type result struct {
 		value T
 		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
-		value, err := call()
+		value, err := call(ctx)
 		done <- result{value, err}
 	}()
-	timer := time.NewTimer(backendTimeout)
-	defer timer.Stop()
 	select {
 	case r := <-done:
 		return r.value, r.err
 	case <-ctx.Done():
-		var zero T
-		return zero, secretstore.ErrTimeout
-	case <-timer.C:
 		var zero T
 		return zero, secretstore.ErrTimeout
 	}
@@ -118,7 +121,14 @@ func (s Store) Get(ctx context.Context, service, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	item, err := withContextTimeout(ctx, func() (keyring.Item, error) { return kr.Get(name) })
+	item, err := withCallDeadline(ctx, func(ctx context.Context) (keyring.Item, error) {
+		if reader, ok := kr.(interface {
+			getContext(context.Context, string) (keyring.Item, error)
+		}); ok {
+			return reader.getContext(ctx, name)
+		}
+		return kr.Get(name)
+	})
 	if stderrors.Is(err, keyring.ErrKeyNotFound) {
 		if !s.notFoundMayHideRefusal() {
 			return nil, secretstore.ErrNotFound

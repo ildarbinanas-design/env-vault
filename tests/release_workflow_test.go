@@ -598,6 +598,7 @@ func TestHomebrewFormulaPinsTheVerifiedArchives(t *testing.T) {
   def install
     bin.install "env-vault"
     doc.install %w[README.md LICENSE THIRD_PARTY_NOTICES.md]
+    generate_completions_from_executable(bin/"env-vault", "completion")
   end
 
   test do

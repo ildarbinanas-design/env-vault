@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -428,9 +431,45 @@ func TestNormalizeMetadataEvidenceRemovesMachinePaths(t *testing.T) {
 	}
 }
 
+func TestReportSentinelEncodings(t *testing.T) {
+	// Force nonzero bits after the marker and exercise both Base64 alphabets.
+	value := defaultSentinelPrefix + "a" + rand.Text()
+	binary := []byte(value + "\xff\xfb\xff\xff\xff")
+	lower := hex.EncodeToString([]byte(value))
+	for name, encoded := range map[string]string{
+		"raw":         value,
+		"standard":    base64.StdEncoding.EncodeToString(binary),
+		"rawStandard": base64.RawStdEncoding.EncodeToString(binary),
+		"url":         base64.URLEncoding.EncodeToString(binary),
+		"rawURL":      base64.RawURLEncoding.EncodeToString(binary),
+		"hex":         lower,
+		"upperHex":    strings.ToUpper(lower),
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("GITHUB_STEP_SUMMARY", "")
+			mustWriteReportFixture(t, dir, "report.txt", []byte("before "+encoded+" after\n"))
+			if err := assertNoSentinelMarker(dir); err == nil {
+				t.Fatal("read-only scan missed a sentinel")
+			}
+			report, err := scanAndSanitizeLeaks(dir, 1, nil)
+			if err != nil || !report.Detected || report.Status != "fail" || report.Occurrences != 1 {
+				t.Fatal("report scan missed a sentinel or returned an incorrect count")
+			}
+			got, err := os.ReadFile(filepath.Join(dir, "report.txt"))
+			if err != nil || string(got) != "before "+redactionMarker+" after\n" {
+				t.Fatal("redaction left part of the sentinel or removed surrounding text")
+			}
+			if err := assertNoSentinelMarker(dir); err != nil {
+				t.Fatal("marker remained in sanitized reports")
+			}
+		})
+	}
+}
+
 func TestReportValidationRescansUnexpectedFilesForSentinelMarkers(t *testing.T) {
 	directory := writeValidReportDirectory(t, "linux", "amd64")
-	mustWriteReportFixture(t, directory, "unexpected-extra.txt", []byte(defaultSentinelPrefix+"unit_test_marker\n"))
+	mustWriteReportFixture(t, directory, "unexpected-extra.txt", []byte(defaultSentinelPrefix+rand.Text()+"\n"))
 	if _, _, err := validateReportDirectory(directory); err == nil {
 		t.Fatal("report containing an unregistered sentinel marker was accepted")
 	}

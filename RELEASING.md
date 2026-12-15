@@ -31,6 +31,11 @@ instruction ([AGENTS.md](AGENTS.md)). A changed head requires a new review.
 
 ## From merge to Homebrew
 
+Before authorizing the first release with shell completions, confirm the
+tap checker on `main` accepts the new generator for versions above 0.4.9.
+The checker must retain the previous templates for already published versions.
+An incompatible template will block the tap update after publication.
+
 An ordinary push maintains release planning. Publication follows the merge of
 the generated release pull request; only the run for its tagged commit builds.
 

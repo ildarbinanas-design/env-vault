@@ -83,6 +83,10 @@ func (r Renderer) writeSuccess(env Envelope) error {
 }
 
 func (r Renderer) Error(command string, err *apperrors.AppError) error {
+	return r.writeError(command, err, nil)
+}
+
+func (r Renderer) writeError(command string, err *apperrors.AppError, data any) error {
 	if err == nil {
 		err = apperrors.New(command, apperrors.CodeRuntimeError, "Unknown error", "Retry with --verbose or run env-vault doctor", apperrors.ExitRuntimeError)
 	}
@@ -94,12 +98,17 @@ func (r Renderer) Error(command string, err *apperrors.AppError) error {
 		Message:     err.Message,
 		Remediation: err.Remediation,
 	}
-	env := r.envelope(false, command, nil, nil, obj)
+	env := r.envelope(false, command, data, nil, obj)
 	if fileErr := r.writeOutputFile(env); fileErr != nil && r.options.Verbose {
 		fmt.Fprintf(r.stderr, "OUTPUT_WRITE_FAILED: %s\n", fileErr.Error())
 	}
 	if r.options.JSON || r.options.JSONL {
 		return writeMachine(r.stdout, env, r.options.JSONL)
+	}
+	if report, ok := data.(ProfileReport); ok {
+		if err := report.writeHuman(r.stderr); err != nil {
+			return err
+		}
 	}
 	_, writeErr := fmt.Fprintf(r.stderr, "code=%s\nmessage=%s\nremediation=%s\n",
 		env.Error.Code, env.Error.Message, env.Error.Remediation)
@@ -219,7 +228,15 @@ func (r Renderer) writeHumanSuccess(env Envelope) error {
 		}
 		return nil
 	case "doctor":
+		if report, ok := env.Data.(ProfileReport); ok {
+			return report.writeHuman(r.stdout)
+		}
 		return writeDoctor(r.stdout, env)
+	case "import":
+		if data, ok := env.Data.(map[string]any); ok && data["verify_only"] == true {
+			_, err := fmt.Fprintf(r.stdout, "verified container version %d (records: %d)\n", data["version"], data["secret_count"])
+			return err
+		}
 	}
 	_, err := fmt.Fprintln(r.stdout, "ok")
 	return err

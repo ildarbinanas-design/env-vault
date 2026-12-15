@@ -21,6 +21,13 @@ Supported targets: macOS 15+ arm64/amd64, Linux arm64/amd64, and Windows amd64.
 Homebrew serves the macOS and Linux targets through
 [homebrew-tap](https://github.com/ildarbinanas-design/homebrew-tap).
 
+The updated formula installs Bash, Zsh and Fish completions. For a manual
+install, run `env-vault completion <shell> --help` for setup instructions
+(`bash`, `zsh`, `fish` or `powershell`). Tab can suggest profiles for
+`exec`, `profile show/add/remove` and `doctor --profile` using the selected
+config. It never opens a secret store. Names containing spaces, shell
+syntax or control characters are omitted from suggestions.
+
 **Use Homebrew on macOS.** Release binaries are not Developer ID signed or
 notarized, so manual downloads carrying Gatekeeper quarantine cannot launch.
 Homebrew does not attach that attribute. See
@@ -78,6 +85,7 @@ GOTOOLCHAIN=go1.26.8 go build -o env-vault ./cmd/env-vault
 env-vault secret set nexus-token
 env-vault profile create dev
 env-vault profile add dev nexus-token:NPM_TOKEN
+env-vault doctor --profile dev
 env-vault exec dev -- make test
 ```
 
@@ -154,8 +162,23 @@ Use `env-vault <command> --help` for arguments and flags.
 | `profile remove <profile> <ENV_NAME\|secret-name:ENV_NAME>` | Remove by environment name or exact pair. |
 | `profile show <profile>` | Show mappings without values. |
 | `exec [profile] [--secret <name:ENV_NAME> …] -- <cmd> [args…]` | Resolve secrets and run a child process. |
-| `doctor` | Report config/backend status without reading values. |
-| `export --out <path>` / `import <path>` | Move values through an encrypted container. |
+| `doctor [--profile <name>]` | Report config and backend status, optionally checking every mapping. |
+| `export --out <path>` / `import [--verify-only] <path>` | Transfer values through an encrypted container or check the file offline. |
+
+### Check a profile
+
+`env-vault --json doctor --profile dev` checks the inherited environment and
+the presence of each mapped name, without reading stored values or running a
+child. The report includes the config path, backend availability, `ready`
+and `mappings`. Each mapping reports presence, whether it is required,
+environment conflicts and whether it targets `PATH` or `HOME`.
+
+A backend failure marks presence unknown (exit 4). Otherwise a missing
+required secret takes priority (3) over an environment collision (2).
+Optional omissions and system targets alone are advisory. A blocked profile
+keeps its full report in the error envelope's `data`. Plain `doctor` still
+reports backend failures as warnings. Presence does not establish permission
+to read an item, token validity or whether the child can run.
 
 `exec` refuses existing environment targets unless `--override-env` is set.
 `--clean-env` starts with a minimal environment that retains essentials such as
@@ -238,6 +261,7 @@ and the [exec result rules](openspec/specs/exec/spec.md).
 
 ```sh
 env-vault export --out vault.evb
+env-vault import --verify-only vault.evb
 env-vault import vault.evb
 ```
 
@@ -247,9 +271,17 @@ On macOS and Linux, these prompts support the same long input and editing as
 `secret set`; the passphrase and confirmation can be pasted as two lines at
 once. The secret-value size limit does not cap passphrase length.
 
-- Export includes the default service. Add custom services with
-  `--with-services team/ci,team/ops` or repeat the flag; they cannot be discovered
-  automatically.
+- Export always includes the default service. Add a literal service with
+  `--with-service 'team,ci'`, repeating the flag for each exact name.
+  `--with-services team/ci,team/ops` accepts lists. Spaces immediately after
+  a comma separate entries. Other padding is rejected to avoid selecting a
+  different service. Check the selection with `--json --dry-run export --out
+  vault.evb` and the same service flags. Custom services cannot be discovered.
+- `import --verify-only` authenticates and validates the file independently of
+  any destination. It reports the format version and record count. It cannot
+  confirm the intended selection. Use `import --dry-run` separately to test
+  destination compatibility and conflicts. The verification mode rejects
+  `--dry-run` and `--on-conflict`.
 - Export refuses an existing destination unless `--force` is set.
 - Import defaults to `--on-conflict fail`: any existing secret prevents all
   writes. Use `skip` or `overwrite` deliberately. Later backend failures can
@@ -276,7 +308,8 @@ user may also be able to inspect process environments through `/proc`.
   or Windows Credential Manager. There is no plaintext production fallback.
 - Windows secrets are limited to 2560 bytes and secret names are
   case-insensitive. See [backend details](docs/security.md#backend-assumptions).
-- After a Homebrew upgrade on macOS, run each profile interactively once and
+- Unlock a locked macOS keychain in Keychain Access before retrying.
+  After a Homebrew upgrade on macOS, run each profile interactively once and
   approve its Keychain access. An unanswered or denied prompt causes
   `BACKEND_UNAVAILABLE`; calls wait at most two minutes.
 - Rotate/revoke credentials externally, then run `secret set` again. Remove

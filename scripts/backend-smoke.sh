@@ -135,16 +135,17 @@ EOF
 }
 
 setup_macos_keychain() {
-  local keychain="$work/smoke.keychain-db" password default searched
-  password="$(openssl rand -hex 16)"
+  local keychain="$work/smoke.keychain-db" default searched
+  keychain_password="$(openssl rand -hex 16)"
   default="$(security default-keychain -d user | tr -d ' "')"
   searched="$(security list-keychains -d user | tr -d '"' | xargs)"
-  security create-keychain -p "$password" "$keychain"
+  printf 'create-keychain -p %s "%s"\n' "$keychain_password" "$keychain" | security -i >/dev/null 2>&1
+  [[ -f "$keychain" ]] || { echo "could not create disposable keychain" >&2; exit 1; }
   cleanup_steps+=("security default-keychain -d user -s '$default'" "security list-keychains -d user -s $searched" "security delete-keychain '$keychain'")
   security set-keychain-settings "$keychain"
-  security unlock-keychain -p "$password" "$keychain"
-  # shellcheck disable=SC2086 # the search list is a space-separated path list
-  security list-keychains -d user -s "$keychain" $searched
+  printf 'unlock-keychain -p %s "%s"\n' "$keychain_password" "$keychain" | security -i >/dev/null 2>&1
+  # Never include the runner's login keychain in the test search list.
+  security list-keychains -d user -s "$keychain"
   security default-keychain -d user -s "$keychain"
   MACOS_KEYCHAIN="$keychain"
 }
@@ -154,8 +155,27 @@ setup_macos_keychain() {
 # through security -i, trusting this binary; the value goes over stdin, not argv.
 macos_precreate() {
   printf 'add-generic-password -s env-vault -a %s -l %s -w %s -T %s %s\n' \
-    "$name" "$name" "$first" "$bin" "$MACOS_KEYCHAIN" | security -i >/dev/null 2>"$out/precreate.err" ||
-    fail "security add-generic-password failed"
+    "$name" "$name" "$first" "$bin" "$MACOS_KEYCHAIN" | security -i >/dev/null 2>&1 ||
+    { echo "security add-generic-password failed" >&2; exit 1; }
+}
+
+# Exercise only the CI keychain, never the runner's login keychain. Check
+# the locked-specific refusal and prove delivery on an independent retry.
+macos_locked_read() {
+  local status=0
+  security lock-keychain "$MACOS_KEYCHAIN"
+  run locked-read 15 "$bin" --json exec --secret "$name:ENV_VAULT_SMOKE" -- "$py" -c \
+    'import pathlib, sys; pathlib.Path(sys.argv[1]).touch()' "$work/started" </dev/null || status=$?
+  if [[ $status -ne 4 || -e "$work/started" ]] ||
+    ! grep -Fq '"code":"BACKEND_UNAVAILABLE"' "$out/locked-read.out" ||
+    ! grep -Fq 'Unlock the keychain containing this item' "$out/locked-read.out"; then
+    echo "locked read did not refuse promptly with unlock guidance (exit $status)" >&2
+    exit 1
+  fi
+  echo "ok: locked keychain refused the read before child launch"
+  printf 'unlock-keychain -p %s "%s"\n' "$keychain_password" "$MACOS_KEYCHAIN" | security -i >/dev/null 2>&1
+  unset keychain_password
+  expect_exec_value exec-after-unlock "$first"
 }
 
 # Windows Credential Manager stores at most 2560 bytes per value and matches
@@ -209,6 +229,7 @@ case "$(uname -s)" in
     expect delete-new 0 "$bin" --json secret delete "$name" --confirm "$name"
     name="$probe"
     macos_precreate
+    macos_locked_read
     ;;
   MINGW* | MSYS* | CYGWIN*)
     cleanup_steps+=("'$bin' secret delete '$name' --confirm '$name'")

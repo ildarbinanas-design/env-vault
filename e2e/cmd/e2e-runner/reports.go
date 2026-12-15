@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
@@ -1487,29 +1488,34 @@ func scanAndSanitizeLeaks(reportDir string, registryRecords int, initial []leakF
 	return report, nil
 }
 
-func redactSentinels(data []byte) ([]byte, int) {
+// The runner receives hashes only. Match the fixed marker and consume the
+// rest of each token, including any Base64 padding, without learning its size.
+var sentinelPatterns = func() []*regexp.Regexp {
 	prefix := []byte(defaultSentinelPrefix)
-	if !bytes.Contains(data, prefix) {
-		return data, 0
+	hexPrefix := hex.EncodeToString(prefix)
+	// Only complete six-bit groups are independent of the random suffix.
+	// This marker has the same stable prefix in both Base64 alphabets.
+	b64Prefix := base64.RawStdEncoding.EncodeToString(prefix)[:len(prefix)*8/6]
+	return []*regexp.Regexp{
+		regexp.MustCompile(regexp.QuoteMeta(defaultSentinelPrefix) + `[A-Za-z0-9._-]*`),
+		regexp.MustCompile(regexp.QuoteMeta(b64Prefix) + `[A-Za-z0-9+/_-]*={0,2}`),
+		regexp.MustCompile(hexPrefix + `[0-9a-f]*`),
+		regexp.MustCompile(strings.ToUpper(hexPrefix) + `[0-9A-F]*`),
 	}
+}()
+
+func redactSentinels(data []byte) ([]byte, int) {
 	redaction := []byte(redactionMarker)
-	var output bytes.Buffer
 	count := 0
-	for len(data) > 0 {
-		index := bytes.Index(data, prefix)
-		if index < 0 {
-			output.Write(data)
-			break
+	for _, pattern := range sentinelPatterns {
+		if pattern.Match(data) {
+			data = pattern.ReplaceAllFunc(data, func([]byte) []byte {
+				count++
+				return redaction
+			})
 		}
-		output.Write(data[:index])
-		data = data[index+len(prefix):]
-		for len(data) > 0 && sentinelTokenByte(data[0]) {
-			data = data[1:]
-		}
-		output.Write(redaction)
-		count++
 	}
-	return output.Bytes(), count
+	return data, count
 }
 
 const redactionMarker = "[REDACTED-E2E-SECRET]"
@@ -1538,10 +1544,6 @@ func assertNoRedactionMarker(reportDir string) error {
 		}
 		return nil
 	})
-}
-
-func sentinelTokenByte(value byte) bool {
-	return value >= 'a' && value <= 'z' || value >= 'A' && value <= 'Z' || value >= '0' && value <= '9' || value == '_' || value == '-' || value == '.'
 }
 
 func appendStepSummary(summaryPath string) error {
@@ -1604,8 +1606,10 @@ func assertNoSentinelMarker(reportDir string) error {
 		if err != nil {
 			return err
 		}
-		if bytes.Contains(data, []byte(defaultSentinelPrefix)) {
-			return fmt.Errorf("sentinel marker remains in %s", filepath.Base(filename))
+		for _, pattern := range sentinelPatterns {
+			if pattern.Match(data) {
+				return errors.New("sentinel marker remains in report")
+			}
 		}
 	}
 	return nil

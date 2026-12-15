@@ -72,6 +72,25 @@ func TestQuietSuppressesHumanSuccess(t *testing.T) {
 	}
 }
 
+func TestHumanImportSummary(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		verifyOnly, quiet bool
+		want              string
+	}{
+		{false, false, "ok\n"},
+		{true, false, "verified container version 1 (records: 12)\n"},
+		{true, true, ""},
+	} {
+		var stdout, stderr bytes.Buffer
+		data := map[string]any{"version": 1, "secret_count": 12, "verify_only": tc.verifyOnly}
+		err := New(&stdout, &stderr, Options{Quiet: tc.quiet}).Success("import", data, nil)
+		if err != nil || stdout.String() != tc.want || stderr.Len() != 0 {
+			t.Fatalf("unexpected import summary for verify_only=%t quiet=%t", tc.verifyOnly, tc.quiet)
+		}
+	}
+}
+
 func TestHumanVersionLine(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
