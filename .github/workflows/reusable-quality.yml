@@ -131,8 +131,6 @@ jobs:
         include:
           - os: linux
             runner: ubuntu-latest
-          - os: darwin
-            runner: macos-15
           - os: windows
             runner: windows-latest
     steps:
@@ -212,6 +210,12 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      # Use the existing Apple Silicon runner instead of queuing a second Mac.
+      - name: Check dependency licenses
+        if: matrix.id == 'darwin-arm64'
+        shell: bash
+        run: scripts/license-check.sh
 
       - name: Run native platform config tests
         env:
