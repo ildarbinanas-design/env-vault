@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.0.0](https://github.com/ildarbinanas-design/env-vault/compare/v0.5.0...v1.0.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **exec:** exec masks exact injected values in child stdout and stderr by default. For trusted commands that require byte-for-byte output or terminal detection, pass --no-mask before the -- delimiter.
+
+### Features
+
+* **exec:** mask injected secrets in child output by default ([#170](https://github.com/ildarbinanas-design/env-vault/issues/170)) ([4a27b5a](https://github.com/ildarbinanas-design/env-vault/commit/4a27b5a7531c42d5b380bf4fc67f8e9a636f559e))
+
 ## [0.5.0](https://github.com/ildarbinanas-design/env-vault/compare/v0.4.9...v0.5.0) (2026-12-15)
 
 
