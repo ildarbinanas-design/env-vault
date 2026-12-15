@@ -36,7 +36,11 @@ Gated by [ADR 0013](docs/adr/0013-owner-benefit-scope.md) — same rule as P1.
 
 - Optional Vault/1Password/KeePassXC connectors.
 - Passwork connector deferred; requires separate design and explicit approval.
-- MCP server wrapper for agent runtime.
+- Defer expiry metadata and reminders until a trusted source provides expiry
+  dates. A local write date alone cannot establish when a credential expires.
+- Defer named operations that bind a reviewed command to its required mappings.
+- Defer an MCP server and agent policies for selecting permitted named
+  operations without returning secret values to agents.
 - Policy hooks for enterprise use.
 - Secret rotation workflow helpers. **Boundary (2026-07-30, see
   `project-charter.md` Non-Goals):** in scope only if it requires a manual

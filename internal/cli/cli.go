@@ -585,9 +585,11 @@ func (a *App) execCommand() *cobra.Command {
 	var directSpecs []string
 	var overrideEnv bool
 	var cleanEnv bool
+	var noMask bool
 	cmd := &cobra.Command{
-		Use:   "exec [<profile>] [--secret <secret-name:ENV_NAME> ...] [--override-env] [--clean-env] -- <cmd> [args...]",
+		Use:   "exec [<profile>] [--secret <secret-name:ENV_NAME> ...] [--override-env] [--clean-env] [--no-mask] -- <cmd> [args...]",
 		Short: "Execute a command with secrets injected through environment variables",
+		Long:  "Mask injected values and common Base64, hex and URL forms in child stdout and stderr by default.\nUse --no-mask only with trusted commands that require raw bytes or a terminal.",
 		Args:  cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dash := cmd.ArgsLenAtDash()
@@ -641,7 +643,7 @@ func (a *App) execCommand() *cobra.Command {
 			if a.dryRun(cmd) {
 				return a.renderer().Success("exec", data, nil)
 			}
-			exitCode, err := commandRunner.Run(context.Background(), argv, resolved.Env)
+			exitCode, err := commandRunner.RunResolved(context.Background(), argv, resolved, noMask)
 			if status, ok := apperrors.ExitStatusFrom(err); ok {
 				// The command was killed by a signal.
 				data["exit_code"] = status.Code
@@ -667,6 +669,7 @@ func (a *App) execCommand() *cobra.Command {
 	cmd.Flags().StringArrayVar(&directSpecs, "secret", nil, "direct secret mapping <secret-name:ENV_NAME>")
 	cmd.Flags().BoolVar(&overrideEnv, "override-env", false, "allow secrets to override existing env vars")
 	cmd.Flags().BoolVar(&cleanEnv, "clean-env", false, "start the child with a minimal environment")
+	cmd.Flags().BoolVar(&noMask, "no-mask", false, "pass child output through unchanged (may expose injected secrets)")
 	return cmd
 }
 

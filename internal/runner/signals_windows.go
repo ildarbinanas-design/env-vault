@@ -8,6 +8,8 @@ import (
 	"syscall"
 )
 
+func handleBrokenPipe() func() { return func() {} }
+
 func signalNotifications() chan os.Signal {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, os.Interrupt)

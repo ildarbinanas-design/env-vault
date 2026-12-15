@@ -1,8 +1,12 @@
 # env-vault
 
-Run a command with secrets from the operating system keychain injected into its
-environment. Profiles store only secret names and environment mappings in YAML.
-Secret values stay out of shell history and plaintext config.
+Run a trusted command with secrets from the operating system keychain in its
+environment. Profiles store only names and environment mappings in YAML.
+
+By default, `exec` replaces injected values and their common Base64, hex and
+URL encodings with `[REDACTED]` in the command's stdout and stderr. The command
+still receives the original values and can send them elsewhere.
+[Check compatibility with existing scripts](#migrating-scripts-that-use-exec).
 
 env-vault is an independent Go CLI at
 `github.com/ildarbinanas-design/env-vault`, unaffiliated with any employer,
@@ -124,6 +128,39 @@ names, many secrets or large arguments can still prevent a launch. When the
 OS reports this size failure, `exec` returns `RUNTIME_ERROR` (exit `1`) and
 asks you to reduce the size or number of secrets.
 
+### Migrating scripts that use `exec`
+
+Keep the default for logs and test runs. A program can print a credential in
+several forms. For example, these all represent the ordinary word `кот`
+("cat" in Russian) in UTF-8. Anyone can reverse the encoding without a password.
+
+| Text | Base64 | Hex | URL encoding |
+|---|---|---|---|
+| `кот` | `0LrQvtGC` | `d0bad0bed182` | `%D0%BA%D0%BE%D1%82` |
+
+`exec` looks for exact matches of each nonempty injected value and its
+[supported encodings](docs/security.md#child-output). It checks stdout and
+stderr separately, even across writes. With no values to mask, the child
+inherits both streams directly.
+
+Masking uses pipes, so interactive programs may lose terminal detection.
+Even short matches can change unrelated text, invalidate JSON or corrupt
+binary output. If a trusted command needs the previous raw streams and
+terminal behavior, put `--no-mask` before `--` for that invocation.
+
+```sh
+env-vault exec dev -- make test             # Mask by default
+env-vault exec dev --no-mask -- make test   # Allow raw output on both streams
+```
+
+Raw output can expose credentials in terminals and logs. Even with masking,
+fragments, other transformations and data sent elsewhere can leak.
+
+On an M4 Pro, masking added under half a millisecond for 4 KiB of output.
+For 8 MiB of logs it added about 23 ms with one secret or 148 ms with eight.
+See [how we measured the overhead](docs/design.md#output-masking-performance)
+before estimating the cost for your command.
+
 ### How values move
 
 ```mermaid
@@ -161,7 +198,7 @@ Use `env-vault <command> --help` for arguments and flags.
 | `profile add <profile> <secret-name:ENV_NAME> [--check-secret]` | Add a mapping, optionally checking existence first. |
 | `profile remove <profile> <ENV_NAME\|secret-name:ENV_NAME>` | Remove by environment name or exact pair. |
 | `profile show <profile>` | Show mappings without values. |
-| `exec [profile] [--secret <name:ENV_NAME> …] -- <cmd> [args…]` | Resolve secrets and run a child process. |
+| `exec [profile] [--secret <name:ENV_NAME> …] [--no-mask] -- <cmd> [args…]` | Resolve secrets and run a child process. |
 | `doctor [--profile <name>]` | Report config and backend status, optionally checking every mapping. |
 | `export --out <path>` / `import [--verify-only] <path>` | Transfer values through an encrypted container or check the file offline. |
 
@@ -236,9 +273,10 @@ env-vault --quiet --output env-vault-meta.json exec dev -- make test
 Dry runs validate without storing secrets, modifying profiles, or launching a
 child. An explicitly requested `--output` file can still receive metadata.
 
-Errors contain `code`, `message` and `remediation`. For `exec`, child stdout and
-stderr pass through and can break machine-readable stdout. A failed child keeps
-its exit status; env-vault records `COMMAND_FAILED` only in `--output`, with
+Errors contain `code`, `message` and `remediation`. For `exec`, child stdout still
+precedes the success envelope and can break machine-readable stdout even
+with masking. A failed child keeps its exit status. env-vault records
+`COMMAND_FAILED` only in `--output`, with
 `data.exit_code` and, when applicable, `data.signal`.
 
 After a child completes successfully, a failure to write `--output` keeps exit
