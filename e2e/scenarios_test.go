@@ -645,6 +645,20 @@ func testExecArgStreamExit(sc *scenario) {
 	if streams.Stdout != "child-stdout\r\n" || streams.Stderr != "child-stderr\r\n" {
 		sc.t.Fatalf("child stream passthrough changed bytes: stdout=%q stderr=%q", streams.Stdout, streams.Stderr)
 	}
+
+	setSecret(sc, "token", sc.sentinels[0])
+	probe, err := launchEnvVault(sc, runOptions{}, "exec", "--secret", "token:E2E_MASK_SENTINEL", "--",
+		sc.suite.helper, "streams", "--emit-sentinel", "--stdout", "out=", "--stderr", "err=", "--exit-code", "17")
+	if err != nil {
+		sc.t.Fatalf("start masking probe: %v", err)
+	}
+	// Keep even partial leaks out of contracts and failure diagnostics.
+	masked := finishLaunched(sc, probe, defaultTimeout, false)
+	if masked.Stdout != "out=[REDACTED]" || masked.Stderr != "err=[REDACTED]" {
+		sc.t.Fatal("exec did not mask the injected value on both child streams")
+	}
+	wantExit(sc.t, masked, 17)
+	sc.recordContract(probe.args, masked)
 }
 
 func testExecMissingSecretNoChild(sc *scenario) {

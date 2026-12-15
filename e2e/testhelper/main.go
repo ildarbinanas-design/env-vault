@@ -1,5 +1,5 @@
 // Command testhelper is a portable subprocess used by env-vault's black-box
-// E2E tests. It deliberately reports only public, non-secret observations.
+// E2E tests. Only the masking probe emits a disposable sentinel into child pipes.
 package main
 
 import (
@@ -121,6 +121,7 @@ func runStreams(args []string) error {
 	stdinHash := set.String("stdin-sha256", "", "expected stdin digest")
 	stdout := set.String("stdout", "", "public stdout text")
 	stderr := set.String("stderr", "", "public stderr text")
+	emitSentinel := set.Bool("emit-sentinel", false, "append the disposable E2E sentinel to both streams")
 	exitCode := set.Int("exit-code", 0, "exit status")
 	if err := set.Parse(args); err != nil {
 		return err
@@ -137,6 +138,14 @@ func runStreams(args []string) error {
 		if hex.EncodeToString(sum[:]) != *stdinHash {
 			return errors.New("stdin digest mismatch")
 		}
+	}
+	if *emitSentinel {
+		sentinel := os.Getenv("E2E_MASK_SENTINEL")
+		if !strings.HasPrefix(sentinel, "ENV_VAULT_E2E_SENTINEL_") {
+			return errors.New("expected a disposable E2E sentinel")
+		}
+		*stdout += sentinel
+		*stderr += sentinel
 	}
 	if *stdout != "" {
 		if _, err := fmt.Fprint(os.Stdout, *stdout); err != nil {

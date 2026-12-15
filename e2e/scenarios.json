@@ -118,7 +118,7 @@
     {
       "id": "EXEC_ARG_STREAM_EXIT",
       "feature": "exec.process-contract",
-      "requirement": "Exec preserves argv, stdin, stdout, stderr, CRLF bytes, and exact child exit status without a shell.",
+      "requirement": "Exec masks injected values on both child streams and preserves argv, stdin, unrelated bytes, CRLF and exact exit status without a shell.",
       "go_test": "TestE2E/EXEC_ARG_STREAM_EXIT",
       "platforms": ["linux-amd64", "linux-arm64", "darwin-amd64", "darwin-arm64", "windows-amd64"],
       "critical": true

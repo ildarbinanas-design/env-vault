@@ -2,7 +2,8 @@
 
 ## Secret Handling
 
-env-vault does not print secret values. It does not store secret values in config, logs, docs, CI metadata, JSON output, JSONL output, or evidence bundles.
+env-vault keeps secret values out of its own messages, config, logs, docs,
+CI metadata, JSON and JSONL envelopes, and evidence bundles.
 
 Secret input is limited to:
 
@@ -48,6 +49,23 @@ On macOS and Linux, hidden prompts interrupted by SIGINT, SIGTERM, SIGHUP or
 SIGQUIT discard partially typed input before restoring the terminal. Inherited
 ignored SIGINT/SIGHUP remain ignored. SIGKILL cannot be handled or restore
 terminal state.
+
+## Child output
+
+Only run trusted commands. The child receives the original values and can
+forward them. By default, `exec` replaces exact byte matches of nonempty
+values it injects with `[REDACTED]` on child stdout and stderr. This includes
+one-byte matches and matches in binary data, even across writes to the same
+stream. Short values can also match unrelated output.
+
+The filter does not decode Base64, hex or escaped text, recognize fragments,
+or reconstruct a value split across stdout and stderr. It does not look up
+other stored secrets or mask inherited variables by name. Files written
+directly by the child, network traffic and other channels bypass the filter.
+
+`exec --no-mask` restores direct output for a command that needs a terminal
+or byte-for-byte output. Any value the child prints can then reach logs,
+recordings and downstream commands. Check both destinations before opting out.
 
 ## Transfer Containers
 
@@ -260,7 +278,7 @@ conflict policy; see [transfer containers](#transfer-containers).
 
 ## Known Limitations
 
-- A child process receives secret values through environment variables and can leak them if it prints or forwards its environment.
+- [Child output masking](#child-output) only reduces accidental disclosure.
 - The 64 KiB write bound is practical headroom below common per-string OS
   limits, not a guarantee that a command can launch. Environment names,
   arguments and all injected values also count toward platform limits. A

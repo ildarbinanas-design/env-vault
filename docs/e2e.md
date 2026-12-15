@@ -60,7 +60,9 @@ the fixed prefix in the same encodings in raw test JSONL, JUnit, coverage
 reports, summaries, contracts, the failure bundle and `$GITHUB_STEP_SUMMARY`.
 It redacts matching tokens and fails the run. The invalid-passphrase test
 also checks its eight-character input locally because it lacks the prefix.
-These checks cover contiguous tokens and do not filter child output in the CLI.
+These test checks are independent of [`exec` masking](security.md#child-output).
+The CLI matches only the exact bytes of nonempty injected values on each
+child output stream. The test scans also check the encodings listed above.
 
 Every CLI subprocess has a hard deadline. Timeout cleanup terminates the
 process tree. Concurrency and signal tests use readiness files and bounded
@@ -162,7 +164,8 @@ skip instead of silently dropping the platform.
 | `--clean-env` | `EXEC_ENV_MODES` | `TestE2E/EXEC_ENV_MODES` | P5 |
 | Preserve argv spaces, quotes, symbols, Unicode, and slashes | `EXEC_ARG_STREAM_EXIT` | `TestE2E/EXEC_ARG_STREAM_EXIT` | P5 |
 | Child stdin passthrough | `EXEC_ARG_STREAM_EXIT` | `TestE2E/EXEC_ARG_STREAM_EXIT` | P5 |
-| Child stdout/stderr and CRLF byte passthrough | `EXEC_ARG_STREAM_EXIT` | `TestE2E/EXEC_ARG_STREAM_EXIT` | P5 |
+| Default masking of an injected value on both streams of a failing child | `EXEC_ARG_STREAM_EXIT` | `TestE2E/EXEC_ARG_STREAM_EXIT` | P5 |
+| Child stdout/stderr and CRLF byte passthrough without injection | `EXEC_ARG_STREAM_EXIT` | `TestE2E/EXEC_ARG_STREAM_EXIT` | P5 |
 | Exact child exit-code propagation | `EXEC_ARG_STREAM_EXIT` | `TestE2E/EXEC_ARG_STREAM_EXIT` | P5 |
 | Resolution failure prevents child launch | `EXEC_MISSING_SECRET_NO_CHILD` | `TestE2E/EXEC_MISSING_SECRET_NO_CHILD` | P5 |
 | Missing command exit 127; non-executable command exit 126 where applicable | `EXEC_MISSING_SECRET_NO_CHILD` | `TestE2E/EXEC_MISSING_SECRET_NO_CHILD` | P5 |
@@ -177,7 +180,7 @@ skip instead of silently dropping the platform.
 | JSON envelope and schema fields | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
 | Exactly one JSONL event and CRLF normalization | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
 | `--output`, `--quiet`, and private output permissions | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
-| Quiet exec metadata file with unmodified child stdout/stderr passthrough | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
+| Quiet exec metadata file with unchanged nonmatching child output on both streams | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
 | Output-write `RUNTIME_ERROR` exit 1 and opt-in verbose diagnostic | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
 | Stable structured error codes; no diagnostic mixing | `OUTPUT_JSON_JSONL_FILE` | `TestE2E/OUTPUT_JSON_JSONL_FILE` | P5 |
 | Healthy explicitly allowed test backend in text and JSON | `DOCTOR_BACKENDS` | `TestE2E/DOCTOR_BACKENDS` | P5 |

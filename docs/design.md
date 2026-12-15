@@ -82,6 +82,16 @@ from `kill`. A child killed by a terminating signal makes env-vault end with
 the same signal so that a calling shell loop stops as it would without
 env-vault.
 
+The child inherits stdin. By default, `exec` pipes stdout and stderr through
+separate byte filters using only the nonempty values injected for this run.
+Each filter retains possible matches across writes and replaces exact matches
+with `[REDACTED]`. This can delay output and changes terminal detection.
+After the direct child exits, the runner allows five seconds for pipe
+copies to finish. A descendant holding a pipe open can cause a stream
+error after that delay. The direct child's runtime is unrestricted.
+With `--no-mask` before `--`, or no values to mask, the child inherits both
+output streams directly. See [masking limits](security.md#child-output).
+
 ## Transfer container
 
 The format and its threat model are decided in

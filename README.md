@@ -124,6 +124,26 @@ names, many secrets or large arguments can still prevent a launch. When the
 OS reports this size failure, `exec` returns `RUNTIME_ERROR` (exit `1`) and
 asks you to reduce the size or number of secrets.
 
+### Migrating scripts that use `exec`
+
+By default, `exec` replaces exact byte matches of nonempty values it injects
+with `[REDACTED]`. It checks child stdout and stderr separately, even across
+writes. With no values to mask, the child inherits both streams directly.
+
+Masking uses pipes, so interactive programs may lose terminal detection.
+Even short matches can change unrelated text, invalidate JSON or corrupt
+binary output. If a trusted command needs the previous raw streams and
+terminal behavior, put `--no-mask` before `--` for that invocation.
+
+```sh
+env-vault exec dev -- make test             # Mask by default
+env-vault exec dev --no-mask -- make test   # Allow raw output on both streams
+```
+
+Raw output can expose credentials in terminals and logs. Even with masking,
+encoded or partial values and data sent elsewhere can leak. See
+[masking limits](docs/security.md#child-output).
+
 ### How values move
 
 ```mermaid
@@ -161,7 +181,7 @@ Use `env-vault <command> --help` for arguments and flags.
 | `profile add <profile> <secret-name:ENV_NAME> [--check-secret]` | Add a mapping, optionally checking existence first. |
 | `profile remove <profile> <ENV_NAME\|secret-name:ENV_NAME>` | Remove by environment name or exact pair. |
 | `profile show <profile>` | Show mappings without values. |
-| `exec [profile] [--secret <name:ENV_NAME> …] -- <cmd> [args…]` | Resolve secrets and run a child process. |
+| `exec [profile] [--secret <name:ENV_NAME> …] [--no-mask] -- <cmd> [args…]` | Resolve secrets and run a child process. |
 | `doctor [--profile <name>]` | Report config and backend status, optionally checking every mapping. |
 | `export --out <path>` / `import [--verify-only] <path>` | Transfer values through an encrypted container or check the file offline. |
 
@@ -236,9 +256,10 @@ env-vault --quiet --output env-vault-meta.json exec dev -- make test
 Dry runs validate without storing secrets, modifying profiles, or launching a
 child. An explicitly requested `--output` file can still receive metadata.
 
-Errors contain `code`, `message` and `remediation`. For `exec`, child stdout and
-stderr pass through and can break machine-readable stdout. A failed child keeps
-its exit status; env-vault records `COMMAND_FAILED` only in `--output`, with
+Errors contain `code`, `message` and `remediation`. For `exec`, child stdout still
+precedes the success envelope and can break machine-readable stdout even
+with masking. A failed child keeps its exit status. env-vault records
+`COMMAND_FAILED` only in `--output`, with
 `data.exit_code` and, when applicable, `data.signal`.
 
 After a child completes successfully, a failure to write `--output` keeps exit

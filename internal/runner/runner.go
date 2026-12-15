@@ -7,8 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
 	"github.com/ildarbinanas-design/env-vault/internal/platform"
@@ -28,6 +31,45 @@ func (r CommandRunner) Validate(argv []string) error {
 }
 
 func (r CommandRunner) Run(ctx context.Context, argv []string, env []string) (int, error) {
+	return r.run(ctx, argv, env, nil)
+}
+
+// RunResolved uses the environment already prepared by Resolve. In particular,
+// an absent optional mapping must never select an inherited value for masking.
+func (r CommandRunner) RunResolved(ctx context.Context, argv []string, resolved ResolveResult, noMask bool) (int, error) {
+	if noMask || len(resolved.Secrets) == 0 {
+		return r.Run(ctx, argv, resolved.Env)
+	}
+	targets := make(map[string]bool, len(resolved.Secrets))
+	for _, s := range resolved.Secrets {
+		targets[s.Env] = true
+	}
+	seen := make(map[string]bool)
+	var patterns []pattern
+	for _, entry := range resolved.Env {
+		key, value, ok := strings.Cut(entry, "=")
+		if ok && targets[key] && value != "" && !seen[value] {
+			seen[value] = true
+			patterns = append(patterns, compilePattern(value))
+		}
+	}
+	return r.run(ctx, argv, resolved.Env, patterns)
+}
+
+// Separate filters create two copy goroutines even when both streams go to
+// the same writer. Preserve os/exec's serialization for a shared destination.
+type sharedWriter struct {
+	mu  sync.Mutex
+	dst io.Writer
+}
+
+func (s *sharedWriter) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dst.Write(p)
+}
+
+func (r CommandRunner) run(ctx context.Context, argv []string, env []string, patterns []pattern) (int, error) {
 	if err := r.Validate(argv); err != nil {
 		return 0, err
 	}
@@ -36,6 +78,23 @@ func (r CommandRunner) Run(ctx context.Context, argv []string, env []string) (in
 	cmd.Stdin = r.Stdin
 	cmd.Stdout = r.Stdout
 	cmd.Stderr = r.Stderr
+	var filters []*maskWriter
+	if len(patterns) != 0 {
+		if r.Stdout != nil && reflect.ValueOf(r.Stdout).Comparable() && r.Stdout == r.Stderr {
+			shared := &sharedWriter{dst: r.Stdout}
+			cmd.Stdout, cmd.Stderr = shared, shared
+		}
+		for _, dst := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
+			if *dst != nil {
+				w := newMaskWriter(*dst, patterns)
+				filters = append(filters, w)
+				*dst = w
+			}
+		}
+		// A background descendant can keep the new pipes open after the
+		// direct child has exited. Bound that wait, not the child's runtime.
+		cmd.WaitDelay = 5 * time.Second
+	}
 	// Subscribe before Start so a fast child cannot become ready while the
 	// parent still has the default signal disposition.
 	signals := signalNotifications()
@@ -52,7 +111,13 @@ func (r CommandRunner) Run(ctx context.Context, argv []string, env []string) (in
 	}
 	stop := forwardSignals(cmd.Process, signals)
 	defer stop()
-	if err := cmd.Wait(); err != nil {
+	err := cmd.Wait()
+	for _, filter := range filters {
+		if flushErr := filter.finish(); err == nil {
+			err = flushErr
+		}
+	}
+	if err != nil {
 		var exitErr *exec.ExitError
 		if stderrors.As(err, &exitErr) {
 			if sig, ok := terminatingSignal(exitErr.ProcessState); ok {
