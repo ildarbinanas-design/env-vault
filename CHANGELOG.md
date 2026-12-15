@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/ildarbinanas-design/env-vault/compare/v0.4.9...v0.5.0) (2026-12-15)
+
+
+### Features
+
+* check profile readiness and verify transfers with guarded keychain reads ([#168](https://github.com/ildarbinanas-design/env-vault/issues/168)) ([2862668](https://github.com/ildarbinanas-design/env-vault/commit/286266894a894920b014b5526a17f912ab48c26d))
+
 ## [0.4.9](https://github.com/ildarbinanas-design/env-vault/compare/v0.4.8...v0.4.9) (2026-12-14)
 
 
