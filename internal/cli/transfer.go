@@ -359,11 +359,14 @@ func (a *App) readPassphrase(command string, confirm bool) ([]byte, error) {
 		if _, err := teststore.NewFromEnv(command); err != nil {
 			return nil, err
 		}
+		if a.passphraseReader == nil {
+			return a.collectPassphrase(command, confirm, a.gatedStdinPassphrase(command))
+		}
 	}
-	if a.passphraseReader == nil && !teststore.EnabledFromEnv() {
-		return a.readTerminalPassphrase(command, confirm)
+	if a.passphraseReader != nil {
+		return a.collectPassphrase(command, confirm, a.passphraseReader)
 	}
-	return a.collectPassphrase(command, confirm, a.passphraseInput(command))
+	return a.readTerminalPassphrase(command, confirm)
 }
 
 func (a *App) collectPassphrase(command string, confirm bool, read func(string) ([]byte, error)) ([]byte, error) {
@@ -397,19 +400,6 @@ func (a *App) collectPassphrase(command string, confirm bool, read func(string) 
 		return nil, apperrors.PassphraseInvalid(command, "Passphrases do not match", "Retype the same passphrase at both prompts")
 	}
 	return first, nil
-}
-
-// passphraseInput selects where the passphrase comes from. Every source must
-// return a freshly allocated slice on each call, because the caller wipes the
-// confirmation independently of the passphrase it keeps.
-func (a *App) passphraseInput(command string) func(prompt string) ([]byte, error) {
-	if a.passphraseReader != nil {
-		return a.passphraseReader
-	}
-	if teststore.EnabledFromEnv() {
-		return a.gatedStdinPassphrase(command)
-	}
-	return a.terminalPassphrase(command)
 }
 
 func (a *App) terminalPassphrase(command string) func(string) ([]byte, error) {

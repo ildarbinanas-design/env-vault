@@ -714,7 +714,7 @@ func (a *App) doctorCommand() *cobra.Command {
 				"config_path":   cfgPath,
 				"config_exists": cfgExists,
 				"backend":       backend,
-				"test_backend":  teststore.EnabledFromEnv(),
+				"test_backend":  backend == "test",
 			}, warnings)
 		},
 	}
@@ -731,9 +731,6 @@ func (a *App) store(command string) (secretstore.Store, error) {
 }
 
 func (a *App) openStore(command string) (secretstore.Store, error) {
-	if teststore.EnabledFromEnv() {
-		return teststore.NewFromEnv(command)
-	}
 	if teststore.RequestedFromEnv() {
 		return teststore.NewFromEnv(command)
 	}

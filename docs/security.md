@@ -212,7 +212,11 @@ The insecure test backend is available only when all three gates are set:
 - `ENV_VAULT_ALLOW_INSECURE_TEST_BACKEND=1`
 - `ENV_VAULT_TEST_STORE=<absolute path under the system temporary directory>`
 
-The test backend is never a production fallback.
+Use a private temporary directory. The store path must identify a regular
+file or a new file beneath the temporary root. Symlinks below that root are
+rejected, including a dangling store link. macOS can still resolve the system
+alias from `/tmp` to `/private/tmp`. The test backend is never a production
+fallback.
 
 Tests and smoke checks generate ephemeral secret fixture values at runtime. Stable secret payload fixtures must not be committed to tests, scripts, docs, CI output, JSON/JSONL examples, or evidence bundles.
 

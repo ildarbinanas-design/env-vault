@@ -40,6 +40,11 @@ variables is set but the gate is incomplete or invalid, every store operation
 SHALL fail closed with `BACKEND_UNAVAILABLE` and SHALL NOT fall back to a
 production backend. The test backend SHALL never be a production fallback.
 
+#### Scenario: A link below the temporary root
+
+- **WHEN** an existing store path component below the temporary root is a symlink, including a dangling final link
+- **THEN** test backend selection fails with `BACKEND_UNAVAILABLE` before reading a test passphrase or creating any files
+
 #### Scenario: Partial gate
 
 - **WHEN** `ENV_VAULT_BACKEND=test` and `ENV_VAULT_TEST_STORE=/tmp/store` are set but `ENV_VAULT_ALLOW_INSECURE_TEST_BACKEND` is not
