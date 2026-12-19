@@ -5,6 +5,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -55,6 +56,81 @@ func TestPassMissingDirectoryIsUnavailable(t *testing.T) {
 	}
 	if _, err := os.Stat(store); !os.IsNotExist(err) {
 		t.Fatal("readiness checks created a password store")
+	}
+}
+
+func TestPassImportUnicodeServices(t *testing.T) {
+	const nfc, nfd = "Équipe", "E\u0301quipe"
+	newTransferEnv(t)
+	dir := t.TempDir()
+	single, pair := filepath.Join(dir, "one.evb"), filepath.Join(dir, "two.evb")
+	setSecret(t, "probe", testutil.EphemeralValue(t), "--service", nfd)
+	mustRunCLI(t, "", transferPassphrase, "export", "--out", single, "--with-service", nfd)
+	setSecret(t, "probe", testutil.EphemeralValue(t), "--service", nfc)
+	mustRunCLI(t, "", transferPassphrase, "export", "--out", pair, "--with-service", nfc, "--with-service", nfd)
+	root := passStub(t)
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gpg-id"), []byte("recipient-id"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []string{"fail", "skip", "overwrite"} {
+		args := []string{"--json", "import", pair, "--on-conflict", policy}
+		code, out, _ := runCLI(t, "", transferPassphrase, append(args, "--dry-run")...)
+		if runtime.GOOS != "darwin" {
+			if code != 0 || strings.Count(out, `"action":"created"`) != 2 || !strings.Contains(out, nfc) || !strings.Contains(out, nfd) {
+				t.Fatal("distinct new entries lost their original spellings")
+			}
+			continue
+		}
+		if code != 5 {
+			t.Fatal("macOS preflight accepted canonically equivalent destinations")
+		}
+		assertErrorCode(t, out, "BUNDLE_INVALID")
+		code, out, _ = runCLI(t, "", transferPassphrase, args...)
+		if code != 5 {
+			t.Fatal("macOS import accepted canonically equivalent destinations")
+		}
+		assertErrorCode(t, out, "BUNDLE_INVALID")
+	}
+
+	// A single entry still follows the physical file's conflict policy.
+	entryDir := filepath.Join(root, "env-vault", nfc)
+	if err := os.MkdirAll(entryDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(entryDir, "probe.gpg"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat(filepath.Join(root, "env-vault", nfd, "probe.gpg"))
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	alias := err == nil
+	for _, policy := range []string{"fail", "skip", "overwrite"} {
+		if alias && runtime.GOOS == "darwin" {
+			code, out, _ := runCLI(t, "", transferPassphrase, "--json", "import", pair, "--on-conflict", policy)
+			if code != 5 {
+				t.Fatal("duplicate existing destination reached conflict handling")
+			}
+			assertErrorCode(t, out, "BUNDLE_INVALID")
+		}
+		code, out, _ := runCLI(t, "", transferPassphrase, "--json", "import", single, "--dry-run", "--on-conflict", policy)
+		if alias && policy == "fail" {
+			if code != 2 {
+				t.Fatal("existing file missed under equivalent Unicode service")
+			}
+			assertErrorCode(t, out, "SECRET_EXISTS")
+			continue
+		}
+		want := "created"
+		if alias {
+			want = map[string]string{"skip": "skipped", "overwrite": "overwritten"}[policy]
+		}
+		if code != 0 || !strings.Contains(out, `"action":"`+want+`"`) || !strings.Contains(out, nfd) {
+			t.Fatal("incorrect Unicode conflict handling or changed spelling")
+		}
 	}
 }
 

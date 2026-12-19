@@ -29,3 +29,8 @@ filesystem SHALL remain distinct.
 
 - **WHEN** `Probe.gpg` and `probe.gpg` name the same existing file
 - **THEN** checking `probe` reports the existing record without decrypting it
+
+#### Scenario: Equivalent Unicode service spelling
+
+- **WHEN** NFC and NFD spellings of a service point to the same existing pass file
+- **THEN** either spelling finds the record without renaming or decrypting it

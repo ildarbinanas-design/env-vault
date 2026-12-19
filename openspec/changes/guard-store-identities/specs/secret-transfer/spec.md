@@ -5,9 +5,11 @@
 ### Requirement: Pass import destinations
 
 Import SHALL apply fail and skip to existing filesystem aliases. If multiple
-entries target the same pass file through case aliases, every conflict policy
-SHALL reject the container with `BUNDLE_INVALID` before writing, including
-during a dry run.
+entries target the same pass file through case aliases or canonically
+equivalent macOS service names, every conflict policy SHALL reject the
+container with `BUNDLE_INVALID` before writing, including during a dry run.
+The macOS Unicode check SHALL also apply on case-sensitive volumes. The
+comparison SHALL preserve original names in storage and output.
 
 #### Scenario: Case-insensitive destination
 
@@ -18,6 +20,12 @@ during a dry run.
 
 - **WHEN** the destination distinguishes `Probe` and `probe` and both are new
 - **THEN** import preflight reports both as created
+
+#### Scenario: Composed and decomposed service names
+
+- **WHEN** a bundle targets the same new secret under NFC and NFD spellings of `Équipe`
+- **THEN** macOS pass import rejects the duplicate destination for all policies
+- **AND** Linux pass import preserves both spellings on a filesystem that distinguishes them
 
 ## MODIFIED Requirements
 

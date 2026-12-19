@@ -10,6 +10,8 @@ service spellings selected the same record.
 ## What Changes
 
 - Check pass initialization and use the destination's file identity in preflight.
+- Catch macOS pass collisions between composed and decomposed service names,
+  even on case-sensitive volumes.
 - Prevent a Windows export from selecting the same service through case aliases.
 - Cover the affected dry runs and publish the platform differences.
 

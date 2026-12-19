@@ -275,7 +275,11 @@ directly. These metadata checks cannot confirm that GPG can use a recipient.
 
 An existing pass file can match a differently cased name on a case-insensitive
 volume. Import applies the conflict policy to that file and rejects a bundle
-whose case variants address the same destination. For new files, the check
+whose entries address the same destination. On macOS, pass import also
+compares canonically equivalent Unicode spellings of service names, including
+NFC and NFD, even on case-sensitive volumes. Original spellings are preserved
+in the store, container and command output. Linux filesystems that distinguish
+these spellings keep separate destinations. For new files, the case check
 uses the macOS volume setting or alternate spellings of existing metadata
 on other systems. If it cannot establish the case rule, it refuses the
 ambiguous import. Use one case convention per password store and avoid
