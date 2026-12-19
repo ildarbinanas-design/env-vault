@@ -473,3 +473,51 @@ func randomCyrillic(length int) string {
 	}
 	return string(result)
 }
+
+// Seal an authenticated but malformed payload without relaxing Seal's input
+// checks. Use a fresh nonce for every encryption under the test key.
+func TestOpenRequiresBase64ValueField(t *testing.T) {
+	doc := decodeContainer(t, sealForTest(t, testPayload()))
+	key := deriveKey([]byte(testPassphrase), doc.KDF.Salt, testParams)
+	defer Wipe(key)
+	gcm, err := newGCM(key)
+	if err != nil {
+		t.Fatal("cannot initialize test cipher")
+	}
+	for _, tc := range []struct {
+		name, field string
+		valid       bool
+	}{
+		{"missing", "", false}, {"null", `,"value":null`, false}, {"array", `,"value":[]`, false}, {"empty", `,"value":""`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := rand.Read(doc.Cipher.Nonce); err != nil {
+				t.Fatal("nonce generation failed")
+			}
+			aad, err := json.Marshal(doc.Header)
+			if err != nil {
+				t.Fatal("test header encoding failed")
+			}
+			data := []byte(`{"secrets":[{"service":"env-vault","name":"item"` + tc.field + `}]}`)
+			doc.Payload = gcm.Seal(nil, doc.Cipher.Nonce, data, aad)
+			Wipe(data)
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				t.Fatal("test container encoding failed")
+			}
+			got, err := Open(raw, []byte(testPassphrase))
+			if tc.valid {
+				if err != nil || len(got.Secrets) != 1 || got.Secrets[0].Value == nil || len(got.Secrets[0].Value) != 0 {
+					t.Fatal("valid empty Base64 value was lost")
+				}
+			} else if !errors.Is(err, ErrInvalid) || len(got.Secrets) != 0 {
+				t.Fatal("invalid value passed authentication and structural checks")
+			}
+		})
+	}
+	payload := testPayload()
+	payload.Secrets[0].Value = nil
+	if _, err := Seal(payload, []byte(testPassphrase), Options{Params: testParams}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("Seal produced null")
+	}
+}

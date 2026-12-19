@@ -116,6 +116,12 @@ authenticated data. The plaintext SHALL be `{"secrets":[{"service":…,
 the ciphertext; the header exposes creation time, tool version and
 parameters, and the file length is visible.
 
+#### Scenario: Invalid value representation
+
+- **WHEN** an authenticated entry omits its value or represents it as null or an array
+- **THEN** import, dry run and offline verification fail with `BUNDLE_INVALID` before any write
+- **AND** an explicit empty Base64 string remains valid
+
 #### Scenario: Header tampering
 
 - **WHEN** an attacker lowers `kdf.time` in a container within the accepted bounds

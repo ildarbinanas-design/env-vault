@@ -87,10 +87,14 @@ func Open(raw []byte, passphrase []byte) (Payload, error) {
 	defer Wipe(plaintext)
 
 	var payload Payload
-	if err := decodeStrictJSON(plaintext, &payload); err != nil {
-		return Payload{}, err
+	err = decodeStrictJSON(plaintext, &payload)
+	if err == nil {
+		err = validatePayload(payload)
 	}
-	if err := validatePayload(payload); err != nil {
+	if err != nil {
+		for _, entry := range payload.Secrets {
+			Wipe(entry.Value)
+		}
 		return Payload{}, err
 	}
 	return payload, nil
@@ -110,6 +114,10 @@ func validatePayload(payload Payload) error {
 		}
 		if entry.Name == "" {
 			return fmt.Errorf("%w: secret entry has no name", ErrInvalid)
+		}
+		// An explicit empty Base64 string decodes to a non-nil empty slice.
+		if entry.Value == nil {
+			return fmt.Errorf("%w: secret entry has no value", ErrInvalid)
 		}
 		key := entry.Service + "\x00" + entry.Name
 		if _, duplicate := seen[key]; duplicate {

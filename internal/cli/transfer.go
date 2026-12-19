@@ -91,6 +91,10 @@ func (a *App) exportCommand() *cobra.Command {
 						if err != nil {
 							return backendUnavailable("export", err)
 						}
+						// Some stores return nil for an existing zero-byte value.
+						if value == nil {
+							value = []byte{}
+						}
 						payload.Secrets = append(payload.Secrets, bundle.SecretEntry{
 							Service: service,
 							Name:    item.Name,

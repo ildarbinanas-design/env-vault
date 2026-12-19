@@ -133,6 +133,10 @@ Understand what a container costs you before writing one:
   collector may have copied them, so this narrows the window rather than
   closing it.
 
+Every entry must contain a Base64 string, which can encode zero bytes.
+Missing, null or array values fail with `BUNDLE_INVALID` even during offline
+verification. Re-export a malformed legacy container from its source.
+
 Containers allow at most 16 MiB of ciphertext, including encoded values,
 metadata and the authentication tag, and 24 MiB for the complete file. Export
 refuses larger output with `BUNDLE_INVALID` before creating or replacing the
