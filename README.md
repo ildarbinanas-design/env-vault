@@ -75,11 +75,11 @@ pipeline and do not verify with these flags. See
 
 ### From source
 
-Source builds require Go 1.26.8 or newer. CI and release builds use the exact
+Source builds require Go 1.26.12 or newer. CI and release builds use the exact
 patch in `go.mod`.
 
 ```sh
-GOTOOLCHAIN=go1.26.8 go build -o env-vault ./cmd/env-vault
+GOTOOLCHAIN=go1.26.12 go build -o env-vault ./cmd/env-vault
 ./env-vault version
 ```
 
