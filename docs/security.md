@@ -267,6 +267,20 @@ it explicitly. A slashed service never falls back to `pass`, because that
 backend cannot distinguish `team/ci` + `tok` from `team` + `ci/tok`. An older
 entry created with the first combination remains reachable with the second.
 
+When pass is selected, env-vault checks that its directory exists and
+recognizes a nonempty `.gpg-id` in the entry's directory or an ancestor up
+to the store root. Listings also recognize stores initialized only within the
+`env-vault` subtree. A nonempty `PASSWORD_STORE_KEY` selects recipients
+directly. These metadata checks cannot confirm that GPG can use a recipient.
+
+An existing pass file can match a differently cased name on a case-insensitive
+volume. Import applies the conflict policy to that file and rejects a bundle
+whose case variants address the same destination. For new files, the check
+uses the macOS volume setting or alternate spellings of existing metadata
+on other systems. If it cannot establish the case rule, it refuses the
+ambiguous import. Use one case convention per password store and avoid
+mixing mounts with different case rules inside it.
+
 Secret Service collections are selected by an env-vault alias where supported,
 otherwise by their exact collection label. KDE saves the alias on the next
 write; GNOME does not support custom aliases. Existing collections keep their
@@ -285,8 +299,10 @@ backend with its required session; plaintext config is never a fallback.
 
 Values are limited to 2560 bytes. Secret names are case-insensitive:
 `secret set TOKEN` over `token` reports `overwritten`, with a record ID based on
-the spelling supplied. Service names are compared exactly in listings, so keep
-one spelling per service. Oversized writes return `SECRET_TOO_LARGE`; import
+the spelling supplied. Listings compare the service with the same native
+case-insensitive rule. Export and its dry run select each service once,
+keeping the first spelling across both flags after the implicit `env-vault`.
+Oversized writes return `SECRET_TOO_LARGE`. Import
 checks every value it will write before its first write.
 
 Import also rejects entries that address the same complete Windows credential

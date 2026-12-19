@@ -3,6 +3,9 @@ package keyring
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -11,6 +14,85 @@ import (
 	"github.com/ildarbinanas-design/env-vault/internal/secretstore"
 	"github.com/ildarbinanas-design/env-vault/internal/testutil"
 )
+
+func markPassDirectory(t *testing.T, dir string) {
+	t.Helper()
+	t.Setenv("PASSWORD_STORE_KEY", "")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".gpg-id"), []byte("recipient-id"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPassRequiresInitializedDirectory(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("pass backend is unavailable on Windows")
+	}
+	ctx := context.Background()
+	root := t.TempDir()
+	t.Setenv("PASSWORD_STORE_DIR", filepath.Join(root, "store"))
+	t.Setenv("PASSWORD_STORE_KEY", "")
+	t.Setenv("PATH", root)
+	if err := os.WriteFile(filepath.Join(root, "pass"), []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := os.Getenv("PASSWORD_STORE_DIR")
+	// No platform-native store is opened. Use an unavailable backend before
+	// pass to exercise fallback through the production selector.
+	fallback := Store{allowedBackends: []keyring.BackendType{keyring.InvalidBackend, keyring.PassBackend}}
+	for _, store := range []Store{NewPass(), fallback} {
+		if _, err := store.List(ctx, "team"); !errors.Is(err, secretstore.ErrPassUnavailable) {
+			t.Fatal("absent pass directory looked like an empty store")
+		}
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store := NewPass()
+	for _, marker := range []bool{false, true} {
+		if marker {
+			if err := os.WriteFile(filepath.Join(dir, ".gpg-id"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := store.Exists(ctx, "team", "token"); !errors.Is(err, secretstore.ErrPassUnavailable) {
+			t.Fatal("missing or empty recipient metadata accepted")
+		}
+	}
+	t.Setenv("PASSWORD_STORE_KEY", "recipient-id")
+	if keys, err := store.List(ctx, "team"); err != nil || len(keys) != 0 {
+		t.Fatal("explicit pass recipient did not allow an empty service")
+	}
+	markPassDirectory(t, dir)
+	if keys, err := store.List(ctx, "team"); err != nil || len(keys) != 0 {
+		t.Fatal("initialized root did not allow an empty service")
+	}
+}
+
+func TestPassNestedRecipients(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("pass backend is unavailable on Windows")
+	}
+	ctx := context.Background()
+	store := NewPass()
+	store.passDir = t.TempDir()
+	store.passCmd = filepath.Join(store.passDir, "pass")
+	if err := os.WriteFile(store.passCmd, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	markPassDirectory(t, filepath.Join(store.passDir, "env-vault", "team", "nested"))
+	if keys, err := store.List(ctx, "team"); err != nil || len(keys) != 0 {
+		t.Fatal("nested pass initialization was ignored")
+	}
+	if _, err := store.Exists(ctx, "team", "nested/new"); err != nil {
+		t.Fatal("initialized subdirectory rejected")
+	}
+	if _, err := store.Exists(ctx, "team", "other/new"); !errors.Is(err, secretstore.ErrPassUnavailable) {
+		t.Fatal("uninitialized sibling accepted")
+	}
+}
 
 func TestPassStoreRefusesServiceWithSlash(t *testing.T) {
 	store := Store{

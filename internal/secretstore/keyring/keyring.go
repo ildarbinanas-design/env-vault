@@ -95,7 +95,7 @@ func (s Store) Set(ctx context.Context, service, name string, value []byte) erro
 	if limit := s.MaxValueBytes(); limit > 0 && len(value) > limit {
 		return fmt.Errorf("%w: Windows Credential Manager stores at most %d bytes", secretstore.ErrValueTooLarge, limit)
 	}
-	kr, err := s.openContext(ctx, service)
+	kr, err := s.openContext(ctx, service, name)
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (s Store) Get(ctx context.Context, service, name string) ([]byte, error) {
 	if err := secretstore.ValidateSecretName(name); err != nil {
 		return nil, fmt.Errorf("invalid secret name: %w", err)
 	}
-	kr, err := s.openContext(ctx, service)
+	kr, err := s.openContext(ctx, service, name)
 	if err != nil {
 		return nil, err
 	}
@@ -158,7 +158,7 @@ func (s Store) Exists(ctx context.Context, service, name string) (bool, error) {
 	if err := secretstore.ValidateSecretName(name); err != nil {
 		return false, fmt.Errorf("invalid secret name: %w", err)
 	}
-	kr, err := s.openContext(ctx, service)
+	kr, err := s.openContext(ctx, service, name)
 	if err != nil {
 		return false, err
 	}
@@ -180,14 +180,21 @@ func (s Store) Exists(ctx context.Context, service, name string) (bool, error) {
 		}
 		return false, nil
 	}
-	return slices.Contains(keys, name), nil
+	if slices.Contains(keys, name) {
+		return true, nil
+	}
+	if pass, ok := kr.(*passRing); ok {
+		exists, err := withContextTimeout(ctx, func() (bool, error) { return pass.existingAlias(name) })
+		return exists, s.backendError(err)
+	}
+	return false, nil
 }
 
 func (s Store) Delete(ctx context.Context, service, name string) error {
 	if err := secretstore.ValidateSecretName(name); err != nil {
 		return fmt.Errorf("invalid secret name: %w", err)
 	}
-	kr, err := s.openContext(ctx, service)
+	kr, err := s.openContext(ctx, service, name)
 	if err != nil {
 		return err
 	}
@@ -201,7 +208,7 @@ func (s Store) Delete(ctx context.Context, service, name string) error {
 }
 
 func (s Store) List(ctx context.Context, service string) ([]secretstore.Metadata, error) {
-	kr, err := s.openContext(ctx, service)
+	kr, err := s.openContext(ctx, service, "")
 	if err != nil {
 		return nil, err
 	}
@@ -265,10 +272,10 @@ func (s Store) usesWinCred() bool {
 }
 
 func (s Store) open(service string) (keyring.Keyring, error) {
-	return s.openContext(context.Background(), service)
+	return s.openContext(context.Background(), service, "")
 }
 
-func (s Store) openContext(ctx context.Context, service string) (keyring.Keyring, error) {
+func (s Store) openContext(ctx context.Context, service, name string) (keyring.Keyring, error) {
 	if err := secretstore.ValidateServiceName(service); err != nil {
 		return nil, fmt.Errorf("invalid service name: %w", err)
 	}
@@ -278,7 +285,9 @@ func (s Store) openContext(ctx context.Context, service string) (keyring.Keyring
 	}
 	openKeyring := s.openKeyring
 	if openKeyring == nil {
-		openKeyring = openPlatform
+		openKeyring = func(cfg keyring.Config) (keyring.Keyring, error) {
+			return openProduction(cfg, name)
+		}
 	}
 	// pass cannot keep a service name with a slash apart from secret names,
 	// so such a service never falls back to it. If pass was the only
