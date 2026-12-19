@@ -126,6 +126,28 @@ these build checks and the backend smoke test.
 - **WHEN** the build information reports `vcs.modified=true`
 - **THEN** the build job fails and nothing is published
 
+### Requirement: Native vulnerability checks
+
+CI SHALL run the pinned source vulnerability scan with the project's Go
+toolchain on Linux, macOS and Windows. A failed scan SHALL block quality-gate.
+
+#### Scenario: Windows-specific code
+
+- **WHEN** a reachable vulnerability affects only Windows
+- **THEN** the Windows scan fails and successful Unix scans cannot unblock the pull request
+
+### Requirement: Distributed notices
+
+The single notices file SHALL include the Go license and the license texts
+and accompanying notices of direct and transitive CLI modules across all five
+targets. CI SHALL check the generated section. Each release build SHALL
+check its own linked versions and texts before uploading the binary.
+
+#### Scenario: A target-specific dependency changes
+
+- **WHEN** a module linked only on one target differs from the distributed notices
+- **THEN** the check fails until the notices are regenerated
+
 ### Requirement: Private backend smoke diagnostics
 
 A match or an error in the smoke test's output scan SHALL fail the job.

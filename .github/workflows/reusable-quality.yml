@@ -101,6 +101,9 @@ jobs:
       - name: Verify module cache
         run: go mod verify
 
+      - name: Check distributed notices
+        run: python3 scripts/third-party-notices.py
+
       - name: Run source tests
         run: go test ./...
 
@@ -216,6 +219,13 @@ jobs:
         if: matrix.id == 'darwin-arm64'
         shell: bash
         run: scripts/license-check.sh
+
+      - name: Check reachable vulnerabilities
+        if: matrix.id == 'darwin-arm64' || matrix.id == 'windows-amd64'
+        shell: bash
+        env:
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: scripts/vuln-check.sh
 
       - name: Run native platform config tests
         env:

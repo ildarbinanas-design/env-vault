@@ -20,6 +20,12 @@ Keep the existing release authorization, runners, credentials and archive format
   A short inline comparison keeps the post-publication job checkout-free.
 - Use successful list queries for tap recovery. Error text from a failed
   lookup cannot prove absence. Check exact refs and guard the merge by SHA.
+- Run govulncheck on source with the existing Mac and Windows runners.
+  Linux alone omits Windows-specific standard library paths.
+- Generate the union of license texts from the five dependency graphs
+  and check each stripped binary's build information against its own graph.
+  Keep the direct table and archive layout stable. New dependencies may
+  need manual review for additional notices outside their root directory.
 
 ## Risks / Trade-offs
 

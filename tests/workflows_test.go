@@ -454,10 +454,16 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		t.Fatalf("Windows checksum writer does not produce deterministic LF-terminated ASCII: shell=%q run=%q", windowsPackage.Shell, windowsPackage.Run)
 	}
 
-	for _, command := range []string{"go test ./...", "go vet ./...", "scripts/vuln-check.sh", "go test -race ./...", "scripts/historical-transfer.sh", "scripts/secret-service-ci.sh"} {
+	for _, command := range []string{"go test ./...", "go vet ./...", "scripts/vuln-check.sh", "python3 scripts/third-party-notices.py", "go test -race ./...", "scripts/historical-transfer.sh", "scripts/secret-service-ci.sh"} {
 		if !jobRunsExact(wf.Jobs["source-quality"], command) {
 			t.Fatalf("source-quality missing %q", command)
 		}
+	}
+	scan := namedStep(t, native, "Check reachable vulnerabilities")
+	if scan.If != "matrix.id == 'darwin-arm64' || matrix.id == 'windows-amd64'" ||
+		scan.Run != "scripts/vuln-check.sh" || scan.Shell != "bash" ||
+		scan.Env["CGO_ENABLED"] != "${{ matrix.cgo }}" || scan.ContinueOnError || native.AllowFailure {
+		t.Fatal("require a blocking source scan in the native Mac and Windows builds")
 	}
 	nativeTests := namedStep(t, native, "Run native internal tests")
 	if nativeTests.If != "matrix.id == 'darwin-arm64' || matrix.id == 'windows-amd64'" ||

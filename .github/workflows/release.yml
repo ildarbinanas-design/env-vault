@@ -193,6 +193,7 @@ jobs:
           binary="$temp/release/$TARGET/$BINARY"
           mkdir -p "$(dirname "$binary")"
           go build -trimpath -ldflags="-s -w" -o "$binary" ./cmd/env-vault
+          python3 scripts/third-party-notices.py --binary "$binary"
           info="$(go version -m "$binary")"
           printf '%s\n' "$info"
           modified="$(awk '$1 == "build" && $2 ~ /^vcs\.modified=/ { print substr($2, 14); exit }' <<< "$info")"
