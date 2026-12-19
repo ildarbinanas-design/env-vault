@@ -9,6 +9,8 @@ Even SIGTERM failed to return control to the caller.
 
 - Bound the wait for filtered output after the direct child exits and allow
   interruption during that wait.
+- Include final terminal writes in the limit and report interrupted output
+  on the appropriate stream if available.
 - Keep a failed child's status and report incomplete output after a successful
   child as a stream error. Preserve file metadata where possible.
 - Enforce existing guarantees for empty commands, Unix execute permissions

@@ -148,8 +148,11 @@ to finish. A stalled reader or a background process holding a pipe open
 can cause trailing output to be lost. A handled termination signal ends
 this wait early. If copying is interrupted, `exec` keeps a failed command's
 status and returns `RUNTIME_ERROR` (exit 1) for a successful command.
-It still attempts `--output` metadata and skips further terminal writes.
-The five-second limit starts only after the command exits.
+The CLI shares this wait with its own terminal output. If copying is
+interrupted after a successful command, a brief final attempt reports the
+error on stderr or, for JSON and JSONL, stdout. A blocked or closed
+destination may receive no diagnostic. The limit excludes the command's
+runtime and publication of the optional `--output` file.
 
 Masking uses pipes, so interactive programs may lose terminal detection.
 Even short matches can change unrelated text, invalidate JSON or corrupt

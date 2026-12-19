@@ -14,8 +14,11 @@ direct streams and inherited descriptor flags unchanged.
 
 Own the filtered pipes so the runner observes the child's result independently
 of copying. Give both copies one deadline. Discard unresolved prefixes on
-interruption. Preserve metadata and skip additional terminal writes on timeout
-because stdout and stderr can point at the same stalled pipe.
+interruption. Preserve synchronous file metadata and spend only the remaining
+time on terminal writes. Buffer stderr diagnostics until after the stdout
+result so an optional warning cannot suppress it. After interrupted copying
+for a successful command, allow up to 100 ms for the error diagnostic.
+Each pending OS write owns its bytes and SIGPIPE stays handled until exit.
 
 Changing blocking mode on a duplicate descriptor can affect the caller.
 Only the exiting CLI can safely abandon a blocked OS write. In-process

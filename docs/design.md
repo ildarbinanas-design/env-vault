@@ -97,11 +97,14 @@ deadline. A handled termination signal ends this wait early. Unfinished
 copies preserve a failed child's status and turn success into a stream
 error. The direct child's runtime is unrestricted.
 
-The CLI closes the internal pipes on interruption, attempts `--output`
-metadata and avoids both terminal streams because they can share a reader.
-It exits even if an OS write remains blocked. Changing the blocking mode
-of an inherited descriptor could also affect the caller. In-process users
-of the runner instead wait for all writes before reusing their writers.
+The CLI closes the internal pipes on interruption and preserves publication
+of `--output` metadata. It shares the remaining wait with its own terminal
+writes, prioritizing the machine-readable result over an optional warning.
+After an interrupted drain for a successful child, the error diagnostic gets
+up to 100 ms to reach a working stream. Each pending terminal write owns its
+bytes so the process can exit safely if a write stalls. Changing the blocking
+mode of an inherited descriptor could also affect the caller. In-process
+users of the runner wait for all writes before reusing their writers.
 With `--no-mask` before `--`, or no values to mask, the child inherits both
 output streams directly.
 

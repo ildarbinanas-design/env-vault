@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
 )
@@ -18,9 +19,9 @@ type CommandRunner struct {
 	Stdout io.Writer
 	Stderr io.Writer
 
-	// AbandonOutput is only for the CLI process entry point. After this
-	// callback the caller must exit without reusing the terminal streams.
-	AbandonOutput func()
+	// FinishOutput is only for the CLI process entry point. It takes over
+	// signal handling and limits final terminal writes until process exit.
+	FinishOutput func(time.Duration, <-chan os.Signal)
 }
 
 // ValidateArgv checks the invocation before any profile or secret lookups.
@@ -73,8 +74,8 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	// Subscribe before Start so a fast child cannot become ready while the
 	// parent still has the default signal disposition.
 	signals := signalNotifications()
-	defer stopSignalNotifications(signals)
 	if err := cmd.Start(); err != nil {
+		stopSignalNotifications(signals)
 		if runtime.GOOS != "windows" && stderrors.Is(err, syscall.EACCES) {
 			return apperrors.ExitCommandNotExecutable, notExecutable(argv[0])
 		}
@@ -89,7 +90,24 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	}
 	output.start()
 	err := waitForChild(cmd, signals)
-	if copyErr := output.wait(signals, r.AbandonOutput); err == nil {
+	deadline := time.Now().Add(5 * time.Second)
+	copyErr := output.wait(signals, deadline, r.FinishOutput != nil)
+	if r.FinishOutput == nil {
+		stopSignalNotifications(signals)
+	} else {
+		remaining := time.Until(deadline)
+		if copyErr == exec.ErrWaitDelay {
+			// A stalled or interrupted drain must not start a second
+			// five-second wait. Give a successful child's stream error a
+			// brief chance to reach a working destination.
+			remaining = 0
+			if err == nil {
+				remaining = 100 * time.Millisecond
+			}
+		}
+		r.FinishOutput(remaining, signals)
+	}
+	if err == nil {
 		if stderrors.Is(copyErr, exec.ErrWaitDelay) {
 			return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Command exited successfully but output was interrupted", "Check the output reader before running another command", apperrors.ExitRuntimeError, copyErr)
 		}

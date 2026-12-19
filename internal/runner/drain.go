@@ -75,11 +75,11 @@ func (m *maskedOutput) start() {
 	}
 }
 
-func (m *maskedOutput) wait(signals <-chan os.Signal, abandon func()) error {
+func (m *maskedOutput) wait(signals <-chan os.Signal, deadline time.Time, exiting bool) error {
 	if len(m.pipes) == 0 {
 		return nil
 	}
-	timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(time.Until(deadline))
 	defer timer.Stop()
 	var first error
 	remaining := len(m.pipes)
@@ -103,9 +103,7 @@ func (m *maskedOutput) wait(signals <-chan os.Signal, abandon func()) error {
 		// A signal came in after the child exited or the shared deadline
 		// expired. Never flush a possible secret prefix on forced close.
 		m.close()
-		if abandon != nil {
-			abandon()
-		} else {
+		if !exiting {
 			// In-process callers may reuse their writers. Join all copies
 			// even if a custom io.Writer does not support cancellation.
 			for range remaining {
