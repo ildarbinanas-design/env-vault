@@ -117,6 +117,34 @@ func TestHiddenPassphraseLongInputAndConfirmation(t *testing.T) {
 	}
 }
 
+func TestHiddenExportPair(t *testing.T) {
+	for _, tc := range []struct {
+		name, separator string
+		length          int
+	}{
+		{"empty", "\n", 0}, {"short", "\n", 11}, {"short-crlf", "\r\n", 11},
+		{"valid-lf", "\n", 43}, {"valid-cr", "\r", 43}, {"valid-crlf", "\r\n", 43},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := ephemeralPromptInput(t, 43)
+			defer bundle.Wipe(value)
+			second, want, kind := value[:tc.length], value[:tc.length], "confirmation"
+			if tc.length < bundle.MinPassphraseLength {
+				kind, want = "confirmation-invalid", nil
+				if tc.length == 0 {
+					second = value
+				}
+			}
+			input := append([]byte{}, value[:tc.length]...)
+			input = append(input, tc.separator...)
+			input = append(input, second...)
+			input = append(input, tc.separator...)
+			defer bundle.Wipe(input)
+			runHiddenPromptInput(t, kind, input, want, len(input))
+		})
+	}
+}
+
 func TestHiddenPassphraseInvalidInputRestoresTerminal(t *testing.T) {
 	for _, kind := range []string{"empty", "short", "mismatch"} {
 		t.Run(kind, func(t *testing.T) {

@@ -318,8 +318,9 @@ env-vault import vault.evb
 Both commands use a hidden passphrase prompt; export asks twice. The container
 carries values only. Transfer your mapping file separately.
 On macOS and Linux, these prompts support the same long input and editing as
-`secret set`; the passphrase and confirmation can be pasted as two lines at
-once. The secret-value size limit does not cap passphrase length.
+`secret set`. You can paste both export entries together with LF, CR or CRLF
+between them. If export rejects the pair it discards pending terminal input
+before restoring echo. The secret-value size limit does not cap passphrase length.
 
 - Export always includes the default service. Add a literal service with
   `--with-service 'team,ci'`, repeating the flag for each exact name.
