@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.1](https://github.com/ildarbinanas-design/env-vault/compare/v1.0.0...v1.0.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **ci:** verify platform scans, distributed notices and release recovery ([#178](https://github.com/ildarbinanas-design/env-vault/issues/178)) ([c0d8b91](https://github.com/ildarbinanas-design/env-vault/commit/c0d8b91c96e3361e183ac8dbe588cdb04284438b))
+* **exec:** bound post-exit stream waits and preserve child status ([#177](https://github.com/ildarbinanas-design/env-vault/issues/177)) ([9a1e0d3](https://github.com/ildarbinanas-design/env-vault/commit/9a1e0d389940d47bf2ae991d35e9d92b72f94451))
+* **export:** protect queued confirmations and accept CRLF in terminal input ([#173](https://github.com/ildarbinanas-design/env-vault/issues/173)) ([a5f2b5a](https://github.com/ildarbinanas-design/env-vault/commit/a5f2b5ae7961deaf7868f4415e911e8d63aa5fd0))
+* **storage:** validate import targets and confine the test store ([#176](https://github.com/ildarbinanas-design/env-vault/issues/176)) ([5a4bd16](https://github.com/ildarbinanas-design/env-vault/commit/5a4bd16fdb4029d5d9b3cf8a68e1cb184787ca9c))
+
 ## [1.0.0](https://github.com/ildarbinanas-design/env-vault/compare/v0.5.0...v1.0.0) (2026-12-15)
 
 
