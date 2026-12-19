@@ -49,20 +49,32 @@ old binary. The formula does not automatically overwrite unmanaged files.
 Current version: `v1.0.0`. <!-- x-release-please-version -->
 
 Use the [latest published release](https://github.com/ildarbinanas-design/env-vault/releases/latest).
-For Linux, substitute the release version and architecture:
+For Linux, substitute the release version and architecture. Run the entire
+block in a trusted working directory. It creates a new directory and prints
+the verified program's path on success. If a step fails, stop and discard
+that download directory.
 
 ```sh
-VERSION=vX.Y.Z TARGET=linux-amd64
-curl -fsSLO "https://github.com/ildarbinanas-design/env-vault/releases/download/${VERSION}/env-vault-${TARGET}.tar.gz"
-curl -fsSLO "https://github.com/ildarbinanas-design/env-vault/releases/download/${VERSION}/env-vault-${TARGET}.tar.gz.sha256"
-sha256sum -c "env-vault-${TARGET}.tar.gz.sha256"
-gh attestation verify "env-vault-${TARGET}.tar.gz" \
-  --repo ildarbinanas-design/env-vault \
-  --signer-workflow ildarbinanas-design/env-vault/.github/workflows/release.yml \
-  --source-ref refs/heads/main \
-  --deny-self-hosted-runners
-tar xzf "env-vault-${TARGET}.tar.gz"
-./env-vault-${TARGET}/env-vault --version
+(
+  set -eu
+  VERSION=vX.Y.Z TARGET=linux-amd64
+  dir=$(mktemp -d ./env-vault-download.XXXXXX)
+  cd "$dir"
+  archive="env-vault-${TARGET}.tar.gz"
+  url="https://github.com/ildarbinanas-design/env-vault/releases/download/${VERSION}/${archive}"
+  curl -fsSLO "$url"
+  curl -fsSLO "$url.sha256"
+  sha256sum -- "$archive" > computed.sha256
+  cmp computed.sha256 "$archive.sha256"
+  gh attestation verify "$archive" \
+    --repo ildarbinanas-design/env-vault \
+    --signer-workflow ildarbinanas-design/env-vault/.github/workflows/release.yml \
+    --source-ref refs/heads/main \
+    --deny-self-hosted-runners
+  tar xzf "$archive"
+  ./env-vault-${TARGET}/env-vault --version
+  printf '%s\n' "$PWD/env-vault-${TARGET}/env-vault"
+)
 ```
 
 Windows uses the `windows-amd64` ZIP archive and its matching SHA-256 file.
@@ -306,8 +318,9 @@ env-vault import vault.evb
 Both commands use a hidden passphrase prompt; export asks twice. The container
 carries values only. Transfer your mapping file separately.
 On macOS and Linux, these prompts support the same long input and editing as
-`secret set`; the passphrase and confirmation can be pasted as two lines at
-once. The secret-value size limit does not cap passphrase length.
+`secret set`. You can paste both export entries together with LF, CR or CRLF
+between them. If export rejects the pair it discards pending terminal input
+before restoring echo. The secret-value size limit does not cap passphrase length.
 
 - Export always includes the default service. Add a literal service with
   `--with-service 'team,ci'`, repeating the flag for each exact name.
