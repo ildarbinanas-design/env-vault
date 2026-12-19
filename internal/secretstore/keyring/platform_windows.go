@@ -96,6 +96,14 @@ func compareWindowsTargets(a, b string) (int, error) {
 	return int(result) - 2, nil
 }
 func credentialTarget(service, name string) string { return "keyring:" + service + ":" + name }
+func (s Store) MatchService(a, b string) (bool, error) {
+	if !s.usesWinCred() {
+		return a == b, nil
+	}
+	cmp, err := compareWindowsTargets(credentialTarget(a, ""), credentialTarget(b, ""))
+	return cmp == 0, err
+}
+
 func (r *windowsRing) MatchName(a, b string) (bool, error) {
 	cmp, err := compareWindowsTargets(credentialTarget(r.service, a), credentialTarget(r.service, b))
 	return cmp == 0, err

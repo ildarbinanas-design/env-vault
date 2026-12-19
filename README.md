@@ -49,20 +49,32 @@ old binary. The formula does not automatically overwrite unmanaged files.
 Current version: `v1.0.0`. <!-- x-release-please-version -->
 
 Use the [latest published release](https://github.com/ildarbinanas-design/env-vault/releases/latest).
-For Linux, substitute the release version and architecture:
+For Linux, substitute the release version and architecture. Run the entire
+block in a trusted working directory. It creates a new directory and prints
+the verified program's path on success. If a step fails, stop and discard
+that download directory.
 
 ```sh
-VERSION=vX.Y.Z TARGET=linux-amd64
-curl -fsSLO "https://github.com/ildarbinanas-design/env-vault/releases/download/${VERSION}/env-vault-${TARGET}.tar.gz"
-curl -fsSLO "https://github.com/ildarbinanas-design/env-vault/releases/download/${VERSION}/env-vault-${TARGET}.tar.gz.sha256"
-sha256sum -c "env-vault-${TARGET}.tar.gz.sha256"
-gh attestation verify "env-vault-${TARGET}.tar.gz" \
-  --repo ildarbinanas-design/env-vault \
-  --signer-workflow ildarbinanas-design/env-vault/.github/workflows/release.yml \
-  --source-ref refs/heads/main \
-  --deny-self-hosted-runners
-tar xzf "env-vault-${TARGET}.tar.gz"
-./env-vault-${TARGET}/env-vault --version
+(
+  set -eu
+  VERSION=vX.Y.Z TARGET=linux-amd64
+  dir=$(mktemp -d ./env-vault-download.XXXXXX)
+  cd "$dir"
+  archive="env-vault-${TARGET}.tar.gz"
+  url="https://github.com/ildarbinanas-design/env-vault/releases/download/${VERSION}/${archive}"
+  curl -fsSLO "$url"
+  curl -fsSLO "$url.sha256"
+  sha256sum -- "$archive" > computed.sha256
+  cmp computed.sha256 "$archive.sha256"
+  gh attestation verify "$archive" \
+    --repo ildarbinanas-design/env-vault \
+    --signer-workflow ildarbinanas-design/env-vault/.github/workflows/release.yml \
+    --source-ref refs/heads/main \
+    --deny-self-hosted-runners
+  tar xzf "$archive"
+  ./env-vault-${TARGET}/env-vault --version
+  printf '%s\n' "$PWD/env-vault-${TARGET}/env-vault"
+)
 ```
 
 Windows uses the `windows-amd64` ZIP archive and its matching SHA-256 file.
@@ -75,11 +87,11 @@ pipeline and do not verify with these flags. See
 
 ### From source
 
-Source builds require Go 1.26.8 or newer. CI and release builds use the exact
+Source builds require Go 1.26.12 or newer. CI and release builds use the exact
 patch in `go.mod`.
 
 ```sh
-GOTOOLCHAIN=go1.26.8 go build -o env-vault ./cmd/env-vault
+GOTOOLCHAIN=go1.26.12 go build -o env-vault ./cmd/env-vault
 ./env-vault version
 ```
 
@@ -329,6 +341,8 @@ before restoring echo. The secret-value size limit does not cap passphrase lengt
   a comma separate entries. Other padding is rejected to avoid selecting a
   different service. Check the selection with `--json --dry-run export --out
   vault.evb` and the same service flags. Custom services cannot be discovered.
+  Windows Credential Manager treats service aliases that differ only in case
+  as one selection. The first spelling wins, starting with `env-vault`.
 - `import --verify-only` authenticates and validates the file independently of
   any destination. It reports the format version and record count. It cannot
   confirm the intended selection. Use `import --dry-run` separately to test
@@ -358,6 +372,12 @@ user may also be able to inspect process environments through `/proc`.
 
 - Production storage uses macOS Keychain, Linux Secret Service/KWallet/`pass`,
   or Windows Credential Manager. There is no plaintext production fallback.
+- Initialize the password store before selecting `pass`. A missing store
+  reports `BACKEND_UNAVAILABLE` even if the command is installed.
+  If the store ignores case, import treats differently cased names of an
+  existing file as conflicts and refuses a bundle with duplicate destinations.
+  On macOS, `pass` import also checks for equivalent Unicode spellings of
+  service names, even on case-sensitive volumes.
 - Windows secrets are limited to 2560 bytes and secret names are
   case-insensitive. See [backend details](docs/security.md#backend-assumptions).
 - Unlock a locked macOS keychain in Keychain Access before retrying.
