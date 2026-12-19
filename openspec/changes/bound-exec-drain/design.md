@@ -1,0 +1,28 @@
+# Design
+
+## Context
+
+`os/exec.Cmd.WaitDelay` closes the child pipes, then waits for the copy
+goroutines. A blocked downstream write can still hold them indefinitely.
+
+## Goals / Non-Goals
+
+Limit the wait after child exit. Leave signal forwarding during execution,
+direct streams and inherited descriptor flags unchanged.
+
+## Decisions
+
+Own the filtered pipes so the runner observes the child's result independently
+of copying. Give both copies one deadline. Discard unresolved prefixes on
+interruption. Preserve metadata and skip additional terminal writes on timeout
+because stdout and stderr can point at the same stalled pipe.
+
+Changing blocking mode on a duplicate descriptor can affect the caller.
+Only the exiting CLI can safely abandon a blocked OS write. In-process
+callers must join their writers before returning.
+
+## Risks / Trade-offs
+
+A slow reader can lose trailing output. Report a stream error when the command
+otherwise succeeded and retain an existing child failure. Check both cases
+with real pipes.
