@@ -2,7 +2,7 @@
 
 ## 1. Invocation and diagnostics
 
-- [ ] 1.1 Reject an empty command before opening the store and test both normal and dry runs.
+- [x] 1.1 Reject an empty command before opening the store and test both normal and dry runs.
 - [ ] 1.2 Check effective Unix execute access and verify exit 126 for a file executable only by others.
 - [ ] 1.3 Protect metadata diagnostics and test child exits and signal death with a closed stderr pipe.
 

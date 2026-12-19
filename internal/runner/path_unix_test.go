@@ -60,7 +60,7 @@ func TestEmptyCommandIsNotAPathDirectory(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	err := (CommandRunner{}).Validate([]string{""})
 	appErr, ok := apperrors.From(err)
-	if !ok || appErr.Code != apperrors.CodeCommandNotFound || appErr.ExitCode != 127 {
-		t.Fatalf("Validate: %v, want COMMAND_NOT_FOUND/127", err)
+	if !ok || appErr.Code != apperrors.CodeUsage || appErr.ExitCode != 2 {
+		t.Fatalf("Validate: %v, want USAGE/2", err)
 	}
 }

@@ -23,9 +23,18 @@ type CommandRunner struct {
 	Stderr io.Writer
 }
 
-func (r CommandRunner) Validate(argv []string) error {
-	if len(argv) == 0 {
+// ValidateArgv checks the invocation before any profile or secret lookups.
+// Validate the executable itself only after resolving the mappings.
+func ValidateArgv(argv []string) error {
+	if len(argv) == 0 || argv[0] == "" {
 		return apperrors.Usage("exec", "Command is missing after --", "Run: env-vault exec [profile] -- <cmd> [args...]")
+	}
+	return nil
+}
+
+func (r CommandRunner) Validate(argv []string) error {
+	if err := ValidateArgv(argv); err != nil {
+		return err
 	}
 	return validateExecutable(argv[0])
 }

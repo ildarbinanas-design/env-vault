@@ -600,6 +600,9 @@ func (a *App) execCommand() *cobra.Command {
 				return apperrors.Usage("exec", "exec accepts at most one profile before --", "Run: env-vault exec [profile] -- <cmd> [args...]")
 			}
 			argv := args[dash:]
+			if err := runner.ValidateArgv(argv); err != nil {
+				return err
+			}
 			commandRunner := runner.CommandRunner{Stdin: a.stdin, Stdout: a.stdout, Stderr: a.stderr}
 			var profileMappings []config.SecretMapping
 			if dash == 1 {
