@@ -101,6 +101,23 @@ entries. Hidden prompt behavior on Windows and BSD SHALL remain unchanged.
 - **WHEN** a generated 65537-byte passphrase is entered twice identically for export on macOS or Linux, or entered for import of a container encrypted with that passphrase
 - **THEN** its full length is accepted and no `SECRET_TOO_LARGE` error is caused by the passphrase
 
+### Requirement: Paired export input on macOS and Linux
+
+Interactive export SHALL accept LF, CR and CRLF between an entry and its
+confirmation. If the pair fails, export SHALL discard pending terminal
+input before restoring echo and SHALL NOT wait for a confirmation after
+rejecting the first entry.
+
+#### Scenario: Rejected first entry
+
+- **WHEN** an empty or too-short entry and a confirmation are pasted together
+- **THEN** export exits 2 and the next terminal reader cannot read the confirmation
+
+#### Scenario: CRLF between entries
+
+- **WHEN** two matching valid entries are pasted with CRLF line endings
+- **THEN** export accepts the confirmation and the terminal returns to its previous mode
+
 ### Requirement: Container format
 
 A container SHALL be one JSON document with the fields `schema`
