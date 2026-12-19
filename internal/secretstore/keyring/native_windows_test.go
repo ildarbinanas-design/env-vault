@@ -84,6 +84,10 @@ func TestWindowsNativeCredentialIdentity(t *testing.T) {
 			if err != nil || (cmp == 0) != nativeEqual {
 				t.Fatal("ordinal comparison disagrees with Credential Manager")
 			}
+			equal, err := store.MatchService(service, alternate)
+			if err != nil || equal != nativeEqual {
+				t.Fatal("export selection disagrees with Credential Manager")
+			}
 			exists, err := store.Exists(ctx, alternate, "token")
 			if err != nil || exists != nativeEqual {
 				t.Fatal("Exists disagrees with Credential Manager")

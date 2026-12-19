@@ -136,6 +136,10 @@ Understand what a container costs you before writing one:
   collector may have copied them, so this narrows the window rather than
   closing it.
 
+Every entry must contain a Base64 string, which can encode zero bytes.
+Missing, null or array values fail with `BUNDLE_INVALID` even during offline
+verification. Re-export a malformed legacy container from its source.
+
 Containers allow at most 16 MiB of ciphertext, including encoded values,
 metadata and the authentication tag, and 24 MiB for the complete file. Export
 refuses larger output with `BUNDLE_INVALID` before creating or replacing the
@@ -215,7 +219,11 @@ The insecure test backend is available only when all three gates are set:
 - `ENV_VAULT_ALLOW_INSECURE_TEST_BACKEND=1`
 - `ENV_VAULT_TEST_STORE=<absolute path under the system temporary directory>`
 
-The test backend is never a production fallback.
+Use a private temporary directory. The store path must identify a regular
+file or a new file beneath the temporary root. Symlinks below that root are
+rejected, including a dangling store link. macOS can still resolve the system
+alias from `/tmp` to `/private/tmp`. The test backend is never a production
+fallback.
 
 Tests and smoke checks generate ephemeral secret fixture values at runtime. Stable secret payload fixtures must not be committed to tests, scripts, docs, CI output, JSON/JSONL examples, or evidence bundles.
 
@@ -262,6 +270,24 @@ it explicitly. A slashed service never falls back to `pass`, because that
 backend cannot distinguish `team/ci` + `tok` from `team` + `ci/tok`. An older
 entry created with the first combination remains reachable with the second.
 
+When pass is selected, env-vault checks that its directory exists and
+recognizes a nonempty `.gpg-id` in the entry's directory or an ancestor up
+to the store root. Listings also recognize stores initialized only within the
+`env-vault` subtree. A nonempty `PASSWORD_STORE_KEY` selects recipients
+directly. These metadata checks cannot confirm that GPG can use a recipient.
+
+An existing pass file can match a differently cased name on a case-insensitive
+volume. Import applies the conflict policy to that file and rejects a bundle
+whose entries address the same destination. On macOS, pass import also
+compares canonically equivalent Unicode spellings of service names, including
+NFC and NFD, even on case-sensitive volumes. Original spellings are preserved
+in the store, container and command output. Linux filesystems that distinguish
+these spellings keep separate destinations. For new files, the case check
+uses the macOS volume setting or alternate spellings of existing metadata
+on other systems. If it cannot establish the case rule, it refuses the
+ambiguous import. Use one case convention per password store and avoid
+mixing mounts with different case rules inside it.
+
 Secret Service collections are selected by an env-vault alias where supported,
 otherwise by their exact collection label. KDE saves the alias on the next
 write; GNOME does not support custom aliases. Existing collections keep their
@@ -280,8 +306,10 @@ backend with its required session; plaintext config is never a fallback.
 
 Values are limited to 2560 bytes. Secret names are case-insensitive:
 `secret set TOKEN` over `token` reports `overwritten`, with a record ID based on
-the spelling supplied. Service names are compared exactly in listings, so keep
-one spelling per service. Oversized writes return `SECRET_TOO_LARGE`; import
+the spelling supplied. Listings compare the service with the same native
+case-insensitive rule. Export and its dry run select each service once,
+keeping the first spelling across both flags after the implicit `env-vault`.
+Oversized writes return `SECRET_TOO_LARGE`. Import
 checks every value it will write before its first write.
 
 Import also rejects entries that address the same complete Windows credential

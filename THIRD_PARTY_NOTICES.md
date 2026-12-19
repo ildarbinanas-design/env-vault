@@ -15,6 +15,7 @@ Direct runtime dependencies:
 | `golang.org/x/crypto` | `v0.61.0` | BSD-3-Clause |
 | `golang.org/x/sys` | `v0.51.0` | BSD-3-Clause |
 | `golang.org/x/term` | `v0.49.0` | BSD-3-Clause |
+| `golang.org/x/text` | `v0.45.0` | BSD-3-Clause |
 | `gopkg.in/yaml.v3` | `v3.0.1` | MIT/Apache-2.0 style Go YAML license |
 
 CI runs `scripts/license-check.sh`, pinned to `go-licenses v2.0.1`, natively on

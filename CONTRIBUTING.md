@@ -83,14 +83,14 @@ Run the checks appropriate to the change. The full release-quality set is:
 ```sh
 gofmt -w $(git ls-files '*.go')
 git diff --check
-GOTOOLCHAIN=go1.26.8 go mod tidy -diff
-GOTOOLCHAIN=go1.26.8 go mod verify
-GOTOOLCHAIN=go1.26.8 go test ./...
-GOTOOLCHAIN=go1.26.8 go vet ./...
-GOTOOLCHAIN=go1.26.8 scripts/vuln-check.sh
-GOTOOLCHAIN=go1.26.8 go test -race ./...
-GOTOOLCHAIN=go1.26.8 scripts/smoke.sh
-GOTOOLCHAIN=go1.26.8 scripts/license-check.sh
+GOTOOLCHAIN=go1.26.12 go mod tidy -diff
+GOTOOLCHAIN=go1.26.12 go mod verify
+GOTOOLCHAIN=go1.26.12 go test ./...
+GOTOOLCHAIN=go1.26.12 go vet ./...
+GOTOOLCHAIN=go1.26.12 scripts/vuln-check.sh
+GOTOOLCHAIN=go1.26.12 go test -race ./...
+GOTOOLCHAIN=go1.26.12 scripts/smoke.sh
+GOTOOLCHAIN=go1.26.12 scripts/license-check.sh
 ```
 
 Release-script tests require Bash 4 or newer on `PATH`, plus the GNU tools

@@ -86,6 +86,12 @@ type IdentityValidator interface {
 	ValidateIdentities([]Metadata) error
 }
 
+// ServiceMatcher groups export selectors that address the same service.
+// Stores without this interface use the exact service spelling.
+type ServiceMatcher interface {
+	MatchService(a, b string) (bool, error)
+}
+
 type Store interface {
 	Set(ctx context.Context, service, name string, value []byte) error
 	Get(ctx context.Context, service, name string) ([]byte, error)
