@@ -259,6 +259,12 @@ it explicitly. A slashed service never falls back to `pass`, because that
 backend cannot distinguish `team/ci` + `tok` from `team` + `ci/tok`. An older
 entry created with the first combination remains reachable with the second.
 
+When pass is selected, env-vault checks that its directory exists and
+recognizes a nonempty `.gpg-id` in the entry's directory or an ancestor up
+to the store root. Listings also recognize stores initialized only within the
+`env-vault` subtree. A nonempty `PASSWORD_STORE_KEY` selects recipients
+directly. These metadata checks cannot confirm that GPG can use a recipient.
+
 Secret Service collections are selected by an env-vault alias where supported,
 otherwise by their exact collection label. KDE saves the alias on the next
 write; GNOME does not support custom aliases. Existing collections keep their

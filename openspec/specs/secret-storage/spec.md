@@ -377,3 +377,20 @@ of an already displayed system dialog.
 - **WHEN** a mapped item belongs to a locked keychain
 - **THEN** exec returns exit 4 before the value read, including for optional mappings
 - **AND** a later independent invocation after unlocking checks status again and may launch the child on success
+
+### Requirement: Pass store readiness
+
+For explicit and automatically selected pass, store operations SHALL reject
+a missing directory or missing initialization with `BACKEND_UNAVAILABLE`.
+A valid recipient configuration at the root or in the relevant subtree SHALL
+be recognized without reading a secret or invoking pass for metadata.
+
+#### Scenario: Missing store with pass installed
+
+- **WHEN** pass is selected and its directory does not exist
+- **THEN** secret list and import preflight fail with exit 4
+
+#### Scenario: Nested initialization
+
+- **WHEN** only the directory of a nested entry has a nonempty `.gpg-id`
+- **THEN** checking that entry uses its metadata and listing its service works

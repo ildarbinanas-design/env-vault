@@ -344,6 +344,8 @@ user may also be able to inspect process environments through `/proc`.
 
 - Production storage uses macOS Keychain, Linux Secret Service/KWallet/`pass`,
   or Windows Credential Manager. There is no plaintext production fallback.
+- Initialize the password store before selecting `pass`. A missing store
+  reports `BACKEND_UNAVAILABLE` even if the command is installed.
 - Windows secrets are limited to 2560 bytes and secret names are
   case-insensitive. See [backend details](docs/security.md#backend-assumptions).
 - Unlock a locked macOS keychain in Keychain Access before retrying.
