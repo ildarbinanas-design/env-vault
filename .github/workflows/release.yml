@@ -408,16 +408,19 @@ jobs:
             { echo "tag $RELEASE_TAG points to $tagged, not $RELEASE_SHA" >&2; exit 1; }
           published="$RUNNER_TEMP/published"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$published"
-          expected=""
+          cd "$published"
+          shopt -s dotglob nullglob
+          files=(*)
+          (( ${#files[@]} == 10 )) ||
+            { echo "the published assets differ from the expected ten" >&2; exit 1; }
           for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64; do
             archive="env-vault-$target.tar.gz"
             [[ "$target" == windows-* ]] && archive="env-vault-$target.zip"
-            expected+="$archive"$'\n'"$archive.sha256"$'\n'
+            [[ -f "$archive" && ! -L "$archive" && -f "$archive.sha256" && ! -L "$archive.sha256" ]] ||
+              { echo "the published assets differ from the expected ten" >&2; exit 1; }
+            sha256sum "$archive" | cmp -s - "$archive.sha256" ||
+              { echo "$archive.sha256 does not match its archive" >&2; exit 1; }
           done
-          diff <(LC_ALL=C sort <<< "${expected%$'\n'}") <(cd "$published" && ls -1 | LC_ALL=C sort) ||
-            { echo "the published assets differ from the expected ten" >&2; exit 1; }
-          cd "$published"
-          sha256sum -c ./*.sha256
           for archive in env-vault-*.tar.gz env-vault-*.zip; do
             gh attestation verify "$archive" \
               --repo "$GITHUB_REPOSITORY" \

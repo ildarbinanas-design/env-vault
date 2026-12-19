@@ -117,9 +117,7 @@ with `vcs.modified=false`, the module version to equal the release tag, and
 `--version` to print that version. It SHALL upload each binary before running
 anything else, then smoke-test the platform's real secret store (Windows
 Credential Manager, a throwaway macOS keychain, or `pass` with a throwaway
-GPG key on Linux) with random values that are never printed. A match or
-an error in the smoke test's output scan SHALL fail the job. Captured child
-streams SHALL NOT be printed on failure. The full E2E
+GPG key on Linux) with random values that are never printed. The full E2E
 suite runs in pull request CI on its own builds; release binaries receive only
 these build checks and the backend smoke test.
 
@@ -127,6 +125,11 @@ these build checks and the backend smoke test.
 
 - **WHEN** the build information reports `vcs.modified=true`
 - **THEN** the build job fails and nothing is published
+
+### Requirement: Private backend smoke diagnostics
+
+A match or an error in the smoke test's output scan SHALL fail the job.
+Captured child streams SHALL NOT be printed on failure.
 
 #### Scenario: Backend smoke output scan fails
 
@@ -148,6 +151,17 @@ twice and fail unless both runs produce identical bytes.
 
 - **WHEN** the published binaries are repackaged with `scripts/release/package-archives.sh` and `SOURCE_DATE_EPOCH` set to the commit time
 - **THEN** all five archives are byte-identical to the published ones
+
+### Requirement: Archive checksum identity
+
+Before publication and after download, each of the five checksum files SHALL
+match the complete, freshly computed record for its own archive, with exactly
+two spaces before the archive name and one trailing newline.
+
+#### Scenario: Checksum names another archive
+
+- **WHEN** the Windows sidecar contains a valid checksum line for a Linux archive
+- **THEN** the check fails and blocks publication or the tap hand-off
 
 ### Requirement: Attestation
 

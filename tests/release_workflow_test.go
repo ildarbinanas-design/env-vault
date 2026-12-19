@@ -328,7 +328,7 @@ func TestReleaseWorkflowPublishesOnlyTheTaggedMainCommit(t *testing.T) {
 	if step := namedStep(t, verify, "Verify the published release"); !containsAll(step.Run, append([]string{
 		`.draft == false and .immutable == true`,
 		`gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha`,
-		`sha256sum -c ./*.sha256`,
+		`sha256sum "$archive" | cmp -s - "$archive.sha256"`,
 		"gh attestation verify",
 	}, strictVerification...)...) {
 		t.Fatalf("verify must check immutability, the tag, the checksums and the attestations: %s", step.Run)

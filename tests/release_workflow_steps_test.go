@@ -28,9 +28,6 @@ func requireReleaseStepTools(t *testing.T) {
 		}
 	}
 	requireReleaseBash(t)
-	if err := exec.Command("base64", "-w0", "/dev/null").Run(); err != nil {
-		t.Skip("the release run blocks need GNU base64")
-	}
 }
 
 func releaseStepScript(t *testing.T, job, step string) string {
@@ -320,6 +317,9 @@ exit 2
 
 func TestReleaseTapStepOpensOnePullRequestAndResumes(t *testing.T) {
 	requireReleaseStepTools(t)
+	if err := exec.Command("base64", "-w0", "/dev/null").Run(); err != nil {
+		t.Skip("the tap script needs GNU base64")
+	}
 	script := releaseStepScript(t, "tap", "Open the tap pull request with auto-merge")
 	const fakeGH = `state="$FAKE_GH_STATE"
 printf '%s\n' "$*" >> "$state/calls"
@@ -621,6 +621,38 @@ func TestReleasePublishVerifiesEveryArchiveAndBinary(t *testing.T) {
 	}
 }
 
+// Inject the same reproducible packaging error into both passes. The
+// independent checksum check must reject it even when the archives compare
+// equal, before the workflow attempts to attest or publish anything.
+func checkPackageSidecars(t *testing.T, assets string, wantFailure string) {
+	t.Helper()
+	work := t.TempDir()
+	script := filepath.Join(work, "package-release.sh")
+	if err := os.WriteFile(script, readBytes(t, "../scripts/release/package-release.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stub := "#!/usr/bin/env bash\nset -eu\ncp -R \"$TEST_ASSETS\" \"$2\"\n"
+	if err := os.WriteFile(filepath.Join(work, "package-archives.sh"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	downloads := filepath.Join(work, "downloads")
+	for _, platform := range releaseTargets() {
+		dir := filepath.Join(downloads, "binary-"+platform.ID)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, platform.Binary), []byte(platform.ID), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("bash", script, downloads, filepath.Join(work, "archives"))
+	cmd.Env = append(os.Environ(), "TEST_ASSETS="+assets, "GITHUB_STEP_SUMMARY=")
+	out, err := cmd.CombinedOutput()
+	if (err == nil) != (wantFailure == "") || !strings.Contains(string(out), wantFailure) {
+		t.Fatalf("packaging returned %v, expected %q:\n%s", err, wantFailure, out)
+	}
+}
+
 func TestReleaseVerifyStepChecksThePublishedRelease(t *testing.T) {
 	requireReleaseStepTools(t)
 	script := releaseStepScript(t, "verify", "Verify the published release")
@@ -669,7 +701,20 @@ esac
 			if err := os.WriteFile(filepath.Join(assets, "env-vault-darwin-amd64.tar.gz"), []byte("other bytes"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-		}, failure: "FAILED"},
+		}, failure: "does not match its archive"},
+		{name: "Windows sidecar repeats a valid Linux checksum", change: func(t *testing.T, assets string) {
+			line := readBytes(t, filepath.Join(assets, "env-vault-linux-amd64.tar.gz.sha256"))
+			if err := os.WriteFile(filepath.Join(assets, "env-vault-windows-amd64.zip.sha256"), line, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, failure: "does not match its archive"},
+		{name: "two correct lines in one sidecar", change: func(t *testing.T, assets string) {
+			path := filepath.Join(assets, "env-vault-darwin-arm64.tar.gz.sha256")
+			line := readBytes(t, path)
+			if err := os.WriteFile(path, append(line, line...), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, failure: "does not match its archive"},
 		{name: "unattested archive", change: func(t *testing.T, assets string) {
 			if err := os.WriteFile(filepath.Join(filepath.Dir(assets), "unattested"), []byte("env-vault-windows-amd64.zip\n"), 0o644); err != nil {
 				t.Fatal(err)
@@ -683,6 +728,9 @@ esac
 			writeReleaseFiles(t, assets)
 			if tc.change != nil {
 				tc.change(t, assets)
+			}
+			if tc.failure == "" || tc.failure == "does not match its archive" {
+				checkPackageSidecars(t, assets, tc.failure)
 			}
 			release, tagged := tc.release, tc.tagged
 			if release == "" {
