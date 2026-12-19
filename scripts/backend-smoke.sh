@@ -24,7 +24,6 @@ py=python3
 command -v python3 >/dev/null 2>&1 || py=python
 limit_values=()
 failures=0
-failed_labels=()
 cleanup_steps=()
 
 cleanup() {
@@ -39,12 +38,6 @@ trap cleanup EXIT
 fail() {
   echo "FAIL: $*"
   failures=$((failures + 1))
-}
-
-failed_step() {
-  failed_labels+=("$1")
-  shift
-  fail "$@"
 }
 
 sha256_of() {
@@ -79,7 +72,7 @@ expect() {
   if [[ $status -eq $want ]]; then
     echo "ok: $label (exit $status)"
   else
-    failed_step "$label" "$label exited $status, want $want"
+    fail "$label exited $status, want $want"
   fi
 }
 
@@ -91,7 +84,7 @@ set_value() {
   if [[ $status -eq 0 ]]; then
     echo "ok: $label"
   else
-    failed_step "$label" "$label exited $status"
+    fail "$label exited $status"
   fi
 }
 
@@ -104,7 +97,7 @@ expect_exec_value() {
   if [[ $status -eq 0 && "$got" == "$want" ]]; then
     echo "ok: $label delivered the stored value"
   else
-    failed_step "$label" "$label exited $status or delivered a different value"
+    fail "$label exited $status or delivered a different value"
   fi
 }
 
@@ -195,14 +188,14 @@ windows_limits() {
   if [[ $status -eq 0 ]]; then
     echo "ok: set-largest stored and verified 2560 bytes"
   else
-    failed_step set-largest "set-largest exited $status"
+    fail "set-largest exited $status"
   fi
   status=0
   printf '%s' "$oversized" | run set-oversized 60 "$bin" --json secret set --stdin "$name-oversized" || status=$?
   if [[ $status -eq 2 ]] && grep -Fq '"code":"SECRET_TOO_LARGE"' "$out/set-oversized.out"; then
     echo "ok: set-oversized refused 2561 bytes"
   else
-    failed_step set-oversized "set-oversized exited $status without SECRET_TOO_LARGE"
+    fail "set-oversized exited $status without SECRET_TOO_LARGE"
   fi
   expect check-other-case 0 "$bin" --json secret check "$(printf '%s' "$name" | tr '[:lower:]' '[:upper:]')"
 }
@@ -253,24 +246,19 @@ expect_exec_value exec-after-overwrite "$second"
 expect delete 0 "$bin" --json secret delete "$name" --confirm "$name"
 expect check-after-delete 3 "$bin" --json secret check "$name"
 
-# The patterns come from a pipe, so the values never appear in argv.
-leaked=false
-if grep -rFq -f <(printf '%s\n' "$first" "$second" ${limit_values[@]+"${limit_values[@]}"}) "$out"; then
-  leaked=true
+# Supply patterns over stdin. Only a complete write and grep's no-match
+# status are safe. Keep all captured output private even on a failed check.
+if printf '%s\n' "$first" "$second" ${limit_values[@]+"${limit_values[@]}"} |
+    LC_ALL=C grep -rFq -f - "$out" >/dev/null 2>&1; then
   fail "a stored value appeared in env-vault output"
+else
+  statuses=("${PIPESTATUS[@]}")
+  if [[ ${statuses[0]} -ne 0 || ${statuses[1]} -ne 1 ]]; then
+    fail "could not scan env-vault output"
+  fi
 fi
 
 if [[ $failures -ne 0 ]]; then
-  # env-vault's structured errors carry codes and messages, never values;
-  # show them only when the scan above found no value in any output.
-  if [[ $leaked == false ]]; then
-    for label in ${failed_labels[@]+"${failed_labels[@]}"}; do
-      echo "--- $label"
-      head -c 600 "$out/$label.out" 2>/dev/null || true
-      head -c 600 "$out/$label.err" 2>/dev/null || true
-      echo
-    done
-  fi
   echo "backend smoke failed: $failures check(s)"
   exit 1
 fi

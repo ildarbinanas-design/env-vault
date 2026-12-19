@@ -30,6 +30,7 @@ type runOptions struct {
 	reporter           string
 	reporterChecksum   string
 	reportsRoot        string
+	githubOutput       bool
 	testPackage        string
 	scenariosPath      string
 	helperPackage      string
@@ -85,6 +86,7 @@ func parseRunFlags(args []string) (runOptions, error) {
 	fs.StringVar(&opts.reporter, "reporter", "", "exact prebuilt native gotestsum binary")
 	fs.StringVar(&opts.reporterChecksum, "reporter-checksum", "", "SHA-256 sidecar for --reporter")
 	fs.StringVar(&opts.reportsRoot, "reports", "reports/e2e", "root report directory")
+	fs.BoolVar(&opts.githubOutput, "github-output", false, "emit the verified candidate report directory to GITHUB_OUTPUT")
 	fs.StringVar(&opts.testPackage, "test-package", "./e2e", "Go package containing the E2E suite")
 	fs.StringVar(&opts.scenariosPath, "scenarios", "e2e/scenarios.json", "feature/scenario manifest")
 	fs.StringVar(&opts.helperPackage, "helper-package", "", "subprocess helper package (auto-detected when empty)")

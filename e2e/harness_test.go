@@ -540,6 +540,11 @@ func (sc *scenario) normalizeScalarText(value string) string {
 		{sc.root, "<SCENARIO_ROOT>"},
 		{sc.suite.root, "<SUITE_ROOT>"},
 	}
+	// Local source builds place env-vault and env-vault-e2e-helper in the
+	// same directory. Replace the longer path before its prefix.
+	sort.SliceStable(replacements, func(i, j int) bool {
+		return len(replacements[i][0]) > len(replacements[j][0])
+	})
 	for _, replacement := range replacements {
 		for _, path := range []string{replacement[0], filepath.ToSlash(replacement[0])} {
 			if path != "" {
@@ -564,6 +569,18 @@ func (sc *scenario) normalizeScalarText(value string) string {
 	}
 	value = timestampPattern.ReplaceAllString(value, "<TIMESTAMP>")
 	return value
+}
+
+func TestContractNormalizationPrefersCompletePaths(t *testing.T) {
+	short := filepath.Join("bin", "env-vault")
+	long := short + "-e2e-helper"
+	for _, paths := range [][2]string{{short, long}, {long, short}} {
+		sc := &scenario{suite: &suite{binary: paths[0], helper: paths[1]}}
+		input := filepath.ToSlash(paths[0]) + " " + filepath.ToSlash(paths[1])
+		if got := sc.normalizeScalarText(input); got != "<ENV_VAULT_BINARY> <TEST_HELPER>" {
+			t.Fatal("one path was replaced inside the other")
+		}
+	}
 }
 
 func TestContractNormalizationReplacesSentinelDerivedHashes(t *testing.T) {

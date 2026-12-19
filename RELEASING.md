@@ -96,8 +96,10 @@ finishing them.
 | Release commit has no tag | Re-run the failed job so Release Please can create it. |
 | Release commit's tag points to another commit | Abandon that version; tags cannot be moved or deleted. |
 | A draft asset differs from the build | `publish` stops without replacing it. The owner deletes the broken draft asset, then re-runs the failed job. Matching uploaded bytes are reused. |
+| A checksum file names the wrong archive or contains extra lines | Packaging and published verification compare each file byte for byte with the checksum record for that archive. Inspect the failed step and the actual assets. A published error requires a higher version. |
 | `publish` is retried after publication | It succeeds only if the release already has exactly the built files. |
 | Tap PR or branch already exists | The job reuses it only if the branch changes just the formula and its content matches the expected state. It never downgrades the tap. |
+| Tap lookup fails or a pull request changes | Inspect the exact tap branch, the PR targeting `main`, and the head SHA before resuming the failed job. Ambiguous results stop writes. Auto-merge uses the verified PR number and commit. |
 | Tap `test` fails | Fix the cause in the open PR and let auto-merge finish. |
 | Draft was published before files were uploaded | Abandon the version; an immutable release cannot receive the missing files. |
 

@@ -106,7 +106,7 @@ func TestCanonicalRepositoryHashIsPinned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const expected = "c99b4e77a0c8ecd2cbfa766603ac1c92b5d31d1bc07808264954ef47e2885ef8"
+	const expected = "e0db2acfa8da4a97f08d18cbba015039c96b4aabef816e67c202b18f36148557"
 	if got != expected {
 		t.Fatalf("canonical semantic suite hash=%s, want %s", got, expected)
 	}

@@ -182,6 +182,10 @@ func environment(overrides map[string]string) []string {
 	}
 	result := make([]string, 0, len(values))
 	for lookup, value := range values {
+		// Only the runner can announce that a report is ready for upload.
+		if lookup == "GITHUB_OUTPUT" {
+			continue
+		}
 		result = append(result, keys[lookup]+"="+value)
 	}
 	// Deterministic environments make process evidence easier to compare.

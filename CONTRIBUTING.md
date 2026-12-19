@@ -91,12 +91,24 @@ GOTOOLCHAIN=go1.26.12 scripts/vuln-check.sh
 GOTOOLCHAIN=go1.26.12 go test -race ./...
 GOTOOLCHAIN=go1.26.12 scripts/smoke.sh
 GOTOOLCHAIN=go1.26.12 scripts/license-check.sh
+GOTOOLCHAIN=go1.26.12 python3 scripts/third-party-notices.py
 ```
 
-Release-script tests require Bash 4 or newer on `PATH`, plus the GNU tools
-used by the scripts (`sha256sum`, `base64`, and `tar`). macOS ships Bash 3 and
-BSD utilities; install the newer shell and GNU utilities and put their bin
-directories first on `PATH` to run those tests locally. A test that cannot find
+After updating Go or CLI modules, update the direct dependency table in
+`THIRD_PARTY_NOTICES.md` and regenerate the texts with
+`GOTOOLCHAIN=go1.26.12 python3 scripts/third-party-notices.py --write`.
+Review the changed licenses and notices. The generator uses the module
+roots for all five targets. Check for additional nested notices when adding
+dependencies. Release builds compare each binary's linked versions and the
+corresponding texts before upload.
+
+The local vulnerability scan covers the host build. CI runs the same
+source scan on Linux, macOS and Windows with the toolchain from `go.mod`.
+
+Release-script tests require Bash 4 or newer on `PATH`, plus `sha256sum`,
+`base64`, and GNU `tar` for the archive tests. macOS ships Bash 3 and BSD
+utilities. Put the newer shell and GNU tar first on `PATH` to run those
+tests locally. A test that cannot find
 its required tool skips with a prerequisite message; a skipped test is not a
 successful release-script check.
 

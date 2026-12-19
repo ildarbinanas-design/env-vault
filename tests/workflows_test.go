@@ -375,7 +375,7 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		"Require the resolved E2E reporter":          "env.E2E == 'true'",
 		"Download exact resolved E2E reporter":       "env.E2E == 'true'",
 		"Run E2E and finalize reports":               "env.E2E == 'true'",
-		"Upload current-attempt E2E reports":         "always() && env.E2E == 'true'",
+		"Upload current-attempt E2E reports":         "always() && !cancelled() && env.E2E == 'true' && steps.e2e.outputs.report_complete == 'true' && steps.e2e.outputs.verified_report != ''",
 		"Build native release artifact":              "",
 		"Smoke-test the real OS secret store":        "",
 	} {
@@ -384,8 +384,10 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		}
 	}
 	build := namedStep(t, native, "Build native release artifact")
-	if !strings.Contains(build.Run, `go build -trimpath -ldflags="-s -w" -o "dist/${name}/${BINARY}" ./cmd/env-vault`) || strings.Contains(build.Run, "-X ") {
-		t.Fatalf("native build must match the release build flags without a version override: %q", build.Run)
+	if !containsAll(build.Run,
+		`go build -trimpath -ldflags="-s -w" -o "dist/${name}/${BINARY}" ./cmd/env-vault`,
+		`python3 scripts/third-party-notices.py --binary "dist/${name}/${BINARY}"`) || strings.Contains(build.Run, "-X ") {
+		t.Fatalf("native build must match the release build flags and check distributed notices: %q", build.Run)
 	}
 	reporterDownload := namedStep(t, native, "Download exact resolved E2E reporter")
 	if reporterDownload.Uses != downloadAction ||
@@ -395,6 +397,12 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		t.Fatalf("native reporter download must use only the resolved ID in this run: uses=%q with=%v", reporterDownload.Uses, reporterDownload.With)
 	}
 	runE2E := namedStep(t, native, "Run E2E and finalize reports")
+	reportUpload := namedStep(t, native, "Upload current-attempt E2E reports")
+	if runE2E.ID != "e2e" || !strings.Contains(runE2E.Run, "--github-output") ||
+		reportUpload.With["path"] != "${{ steps.e2e.outputs.verified_report }}" ||
+		reportUpload.With["if-no-files-found"] != "error" {
+		t.Fatal("only the runner's verified report directory may be uploaded")
+	}
 	if runE2E.Shell != "bash" ||
 		!containsAll(runE2E.Run, "reporter_name=gotestsum", "gotestsum.exe", "chmod 0755", "export GOPROXY=off", "go run ./e2e/cmd/e2e-runner run", "--reporter", "--reporter-checksum",
 			`--artifact "dist/${{ matrix.archive }}"`, `--checksum "dist/${{ matrix.archive }}.sha256"`) ||
@@ -417,6 +425,7 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		"Require the resolved E2E reporter",
 		"Download exact resolved E2E reporter",
 		"Run E2E and finalize reports",
+		"Upload current-attempt E2E reports",
 		"Smoke-test the real OS secret store",
 	)
 	if smoke := namedStep(t, native, "Smoke-test the real OS secret store"); !containsAll(smoke.Run, `scripts/backend-smoke.sh "$BINARY_PATH"`) ||
@@ -447,10 +456,16 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		t.Fatalf("Windows checksum writer does not produce deterministic LF-terminated ASCII: shell=%q run=%q", windowsPackage.Shell, windowsPackage.Run)
 	}
 
-	for _, command := range []string{"go test ./...", "go vet ./...", "scripts/vuln-check.sh", "go test -race ./...", "scripts/historical-transfer.sh", "scripts/secret-service-ci.sh"} {
+	for _, command := range []string{"go test ./...", "go vet ./...", "scripts/vuln-check.sh", "python3 scripts/third-party-notices.py", "go test -race ./...", "scripts/historical-transfer.sh", "scripts/secret-service-ci.sh"} {
 		if !jobRunsExact(wf.Jobs["source-quality"], command) {
 			t.Fatalf("source-quality missing %q", command)
 		}
+	}
+	scan := namedStep(t, native, "Check reachable vulnerabilities")
+	if scan.If != "matrix.id == 'darwin-arm64' || matrix.id == 'windows-amd64'" ||
+		scan.Run != "scripts/vuln-check.sh" || scan.Shell != "bash" ||
+		scan.Env["CGO_ENABLED"] != "${{ matrix.cgo }}" || scan.ContinueOnError || native.AllowFailure {
+		t.Fatal("require a blocking source scan in the native Mac and Windows builds")
 	}
 	nativeTests := namedStep(t, native, "Run native internal tests")
 	if nativeTests.If != "matrix.id == 'darwin-arm64' || matrix.id == 'windows-amd64'" ||

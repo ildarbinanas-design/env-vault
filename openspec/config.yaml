@@ -6,7 +6,7 @@ context: |
   Paths below are relative to the repository root.
 
   env-vault is the owner's personal Go CLI that injects secrets into a child
-  process's environment. Go 1.26.8 (go.mod), Cobra, yaml.v3; macOS, Linux and
+  process's environment. Go 1.26.12 (go.mod), Cobra, yaml.v3; macOS, Linux and
   Windows. cmd/env-vault is the entry point; internal/cli holds the commands;
   config: YAML and locking; secretstore: backend interface; runner: processes
   and signals; output: human/JSON/JSONL; atomicfile: file publication;
@@ -33,11 +33,11 @@ context: |
   internal/testutil and never printed in diagnostics.
 
   Select checks by change from CONTRIBUTING.md:
-  git diff --check; GOTOOLCHAIN=go1.26.8 go mod tidy -diff;
-  GOTOOLCHAIN=go1.26.8 go mod verify; GOTOOLCHAIN=go1.26.8 go test ./...;
-  GOTOOLCHAIN=go1.26.8 go vet ./...; GOTOOLCHAIN=go1.26.8 go test -race ./...;
-  GOTOOLCHAIN=go1.26.8 scripts/smoke.sh; GOTOOLCHAIN=go1.26.8 scripts/vuln-check.sh;
-  GOTOOLCHAIN=go1.26.8 scripts/license-check.sh; openspec validate --specs --strict.
+  git diff --check; GOTOOLCHAIN=go1.26.12 go mod tidy -diff;
+  GOTOOLCHAIN=go1.26.12 go mod verify; GOTOOLCHAIN=go1.26.12 go test ./...;
+  GOTOOLCHAIN=go1.26.12 go vet ./...; GOTOOLCHAIN=go1.26.12 go test -race ./...;
+  GOTOOLCHAIN=go1.26.12 scripts/smoke.sh; GOTOOLCHAIN=go1.26.12 scripts/vuln-check.sh;
+  GOTOOLCHAIN=go1.26.12 scripts/license-check.sh; openspec validate --specs --strict.
   E2E: docs/e2e.md. A local run does not establish native behavior on other
   operating systems.
 

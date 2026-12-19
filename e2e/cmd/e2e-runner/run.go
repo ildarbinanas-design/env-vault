@@ -365,10 +365,12 @@ func runSuite(opts runOptions) error {
 	// A marker found here indicates an external race or a scanner defect. Make
 	// one fail-closed remediation pass, persist it, then make the read-only
 	// assertion the final filesystem operation.
+	scanErr := errors.Join(leakErr, finalLeakErr)
 	if err := assertNoSentinelMarker(reportDir); err != nil {
 		failures.add(1, "post-sanitization report assertion: %v", err)
 		remediated, remediationErr := scanAndSanitizeLeaks(reportDir, metadata.SentinelRecords, finalFindings)
 		if remediationErr != nil {
+			scanErr = errors.Join(scanErr, remediationErr)
 			failures.add(1, "post-assertion sentinel remediation: %v", remediationErr)
 		} else if remediated.Detected {
 			failures.add(1, "post-assertion sentinel remediation recorded %d location(s)", remediated.Occurrences)
@@ -379,12 +381,17 @@ func runSuite(opts runOptions) error {
 			persistStatus("remediated step summary")
 		}
 	}
-	finalAssertionErr := assertNoSentinelMarker(reportDir)
-	if finalAssertionErr != nil {
-		// The previous remediation has already made the persisted status fail.
-		// Preserve a non-zero process result without writing after this read-only
-		// final assertion.
-		failures.add(1, "final read-only sentinel assertion: %v", finalAssertionErr)
+	// No report writes after this point. Only advertise the scanned directory,
+	// even when a test failed and its sanitized diagnostics are worth keeping.
+	if opts.githubOutput {
+		if err := publishReportPath(repoRoot, reportDir, scanErr); err != nil {
+			failures.add(1, "withhold E2E upload: %v", err)
+		}
+	} else if err := assertNoSentinelMarker(reportDir); err != nil {
+		failures.add(1, "final read-only sentinel assertion: %v", err)
+	}
+	if failures.code != 0 {
+		metadata.Status = "fail"
 	}
 
 	fmt.Fprintf(os.Stdout, "env-vault E2E %s %s: %s (%s)\n", opts.phase, platform, strings.ToUpper(metadata.Status), filepath.ToSlash(reportDir))
@@ -392,6 +399,31 @@ func runSuite(opts runOptions) error {
 		return exitStatusError{code: failures.code, err: fmt.Errorf("E2E run failed; see sanitized reports at %s", reportDir)}
 	}
 	return nil
+}
+
+func publishReportPath(repoRoot, reportDir string, scanErr error) error {
+	if scanErr != nil {
+		return errors.New("report scan failed")
+	}
+	// A fixed relative path prevents glob expansion and multiline step outputs.
+	relative := filepath.Join("reports", "e2e", "candidate", safePathComponent(runtime.Version()), runtime.GOOS+"-"+runtime.GOARCH)
+	if reportDir != filepath.Join(repoRoot, relative) {
+		return errors.New("unexpected candidate report directory")
+	}
+	// Includes the final read-only sentinel check for the directory and summary.
+	if err := validateReportArtifactsSyntax(reportDir); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(os.Getenv("GITHUB_OUTPUT"), os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	// A partial write of the path must not enable an upload of a parent directory.
+	if _, err := fmt.Fprintf(out, "verified_report=%s\nreport_complete=true\n", filepath.ToSlash(relative)); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 func writeFinalStatusReports(reportDir string, metadata *runMetadata, feature featureCoverage, failures *failureState) error {

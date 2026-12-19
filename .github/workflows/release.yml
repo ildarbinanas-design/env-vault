@@ -193,6 +193,7 @@ jobs:
           binary="$temp/release/$TARGET/$BINARY"
           mkdir -p "$(dirname "$binary")"
           go build -trimpath -ldflags="-s -w" -o "$binary" ./cmd/env-vault
+          python3 scripts/third-party-notices.py --binary "$binary"
           info="$(go version -m "$binary")"
           printf '%s\n' "$info"
           modified="$(awk '$1 == "build" && $2 ~ /^vcs\.modified=/ { print substr($2, 14); exit }' <<< "$info")"
@@ -408,16 +409,19 @@ jobs:
             { echo "tag $RELEASE_TAG points to $tagged, not $RELEASE_SHA" >&2; exit 1; }
           published="$RUNNER_TEMP/published"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$published"
-          expected=""
+          cd "$published"
+          shopt -s dotglob nullglob
+          files=(*)
+          (( ${#files[@]} == 10 )) ||
+            { echo "the published assets differ from the expected ten" >&2; exit 1; }
           for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64; do
             archive="env-vault-$target.tar.gz"
             [[ "$target" == windows-* ]] && archive="env-vault-$target.zip"
-            expected+="$archive"$'\n'"$archive.sha256"$'\n'
+            [[ -f "$archive" && ! -L "$archive" && -f "$archive.sha256" && ! -L "$archive.sha256" ]] ||
+              { echo "the published assets differ from the expected ten" >&2; exit 1; }
+            sha256sum "$archive" | cmp -s - "$archive.sha256" ||
+              { echo "$archive.sha256 does not match its archive" >&2; exit 1; }
           done
-          diff <(LC_ALL=C sort <<< "${expected%$'\n'}") <(cd "$published" && ls -1 | LC_ALL=C sort) ||
-            { echo "the published assets differ from the expected ten" >&2; exit 1; }
-          cd "$published"
-          sha256sum -c ./*.sha256
           for archive in env-vault-*.tar.gz env-vault-*.zip; do
             gh attestation verify "$archive" \
               --repo "$GITHUB_REPOSITORY" \
@@ -467,7 +471,9 @@ jobs:
           formula="$RUNNER_TEMP/env-vault.rb"
           branch="env-vault-$RELEASE_TAG"
           current="$RUNNER_TEMP/current.rb"
-          gh api "repos/$TAP_REPOSITORY/contents/$FORMULA_PATH?ref=main" --jq .content | base64 -d > "$current"
+          base="$(gh api "repos/$TAP_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid tap main commit" >&2; exit 1; }
+          gh api "repos/$TAP_REPOSITORY/contents/$FORMULA_PATH?ref=$base" --jq .content | base64 -d > "$current"
           if cmp -s "$formula" "$current"; then
             echo "the tap already has the $RELEASE_TAG formula"
             exit 0
@@ -481,41 +487,69 @@ jobs:
             echo "the tap already has the newer version $tapped"
             exit 0
           fi
-          # A re-run finds the branch from an earlier attempt, with or without
-          # its formula commit. Anyone who can write to the tap could have
-          # created it, so the squash merge may change nothing but the formula.
-          # A new branch is read at its base commit.
-          ref="$branch"
-          if gh api "repos/$TAP_REPOSITORY/branches/$branch" > /dev/null 2>&1; then
-            gh api "repos/$TAP_REPOSITORY/compare/main...$branch" |
+          # A successful query may return longer names with the same prefix.
+          # Only absence of an exact ref permits a new branch.
+          head="$(gh api "repos/$TAP_REPOSITORY/git/matching-refs/heads/$branch" |
+            jq -er --arg ref "refs/heads/$branch" '
+              arrays | select(all(.[]; .ref | startswith($ref))) |
+              map(select(.ref == $ref)) |
+              if length == 0 then "absent"
+              elif length == 1 and .[0].object.type == "commit"
+                and (.[0].object.sha | test("^[0-9a-f]{40}$")) then .[0].object.sha
+              else error("ambiguous tap branch") end')"
+          [[ "$head" == absent || "$head" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo "invalid tap branch commit" >&2; exit 1; }
+          # Read before any writes and recheck after creating a PR or
+          # updating the branch. Closed or mismatched PRs need inspection.
+          lookup_pr() {
+            gh pr list --repo "$TAP_REPOSITORY" --head "$branch" --state all --limit 2 \
+              --json number,state,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository |
+              jq -er --arg branch "$branch" --arg head "$head" --arg base "$base" '
+                arrays |
+                if length == 0 then "absent"
+                elif length != 1 then error("ambiguous tap pull requests")
+                else .[0] |
+                  if .state != "OPEN" then error("tap pull request is not open")
+                  elif .isCrossRepository == false and .baseRefName == "main" and .baseRefOid == $base
+                    and .headRefName == $branch and .headRefOid == $head and $head != "absent"
+                    and (.number | type == "number" and . > 0 and . == floor) then .number
+                  else error("tap pull request identity mismatch") end
+                end'
+          }
+          check_diff() {
+            gh api "repos/$TAP_REPOSITORY/compare/$base...$head" |
               jq -e --arg formula "$FORMULA_PATH" \
                 '.files | arrays | [.[] | .filename, (.previous_filename // empty)] - [$formula] == []' > /dev/null ||
               { echo "tap branch $branch changes more than the formula" >&2; exit 1; }
-          else
-            ref="$(gh api "repos/$TAP_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          }
+          pr="$(lookup_pr)"
+          if [[ "$head" == absent ]]; then
             gh api --method POST "repos/$TAP_REPOSITORY/git/refs" \
-              -f "ref=refs/heads/$branch" -f "sha=$ref" > /dev/null
+              -f "ref=refs/heads/$branch" -f "sha=$base" > /dev/null
+            head="$base"
+          else
+            check_diff
           fi
           on_branch="$RUNNER_TEMP/branch.json"
-          gh api "repos/$TAP_REPOSITORY/contents/$FORMULA_PATH?ref=$ref" > "$on_branch"
+          gh api "repos/$TAP_REPOSITORY/contents/$FORMULA_PATH?ref=$head" > "$on_branch"
           jq -er .content "$on_branch" | base64 -d > "$RUNNER_TEMP/branch.rb"
           if ! cmp -s "$formula" "$RUNNER_TEMP/branch.rb"; then
             cmp -s "$current" "$RUNNER_TEMP/branch.rb" ||
               { echo "tap branch $branch exists with a different formula" >&2; exit 1; }
             blob="$(jq -er .sha "$on_branch")"
-            gh api --method PUT "repos/$TAP_REPOSITORY/contents/$FORMULA_PATH" \
+            content="$(base64 < "$formula" | tr -d '\r\n')"
+            head="$(gh api --method PUT "repos/$TAP_REPOSITORY/contents/$FORMULA_PATH" \
               -f "message=env-vault $RELEASE_TAG" -f "branch=$branch" -f "sha=$blob" \
-              -f "content=$(base64 -w0 "$formula")" > /dev/null
+              -f "content=$content" --jq .commit.sha)"
+            [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid tap update commit" >&2; exit 1; }
+            check_diff
           fi
-          state="$(gh pr view "$branch" --repo "$TAP_REPOSITORY" --json state --jq .state 2>/dev/null || true)"
-          if [[ -z "$state" ]]; then
+          if [[ "$pr" == absent ]]; then
             gh pr create --repo "$TAP_REPOSITORY" --base main --head "$branch" \
               --title "env-vault $RELEASE_TAG" \
               --body "Updates the env-vault formula to $RELEASE_TAG. The env-vault release workflow generated it from the published release. Auto-merge waits for the \`test\` check."
-            state=OPEN
           fi
-          case "$state" in
-            OPEN) gh pr merge "$branch" --repo "$TAP_REPOSITORY" --auto --squash ;;
-            MERGED) echo "the tap pull request is already merged" ;;
-            *) echo "tap pull request for $branch is $state" >&2; exit 1 ;;
-          esac
+          number="$(lookup_pr)"
+          [[ "$number" =~ ^[1-9][0-9]*$ && ( "$pr" == absent || "$pr" == "$number" ) ]] ||
+            { echo "cannot confirm tap pull request" >&2; exit 1; }
+          gh pr merge "$number" --repo "$TAP_REPOSITORY" --auto --squash --match-head-commit "$head"

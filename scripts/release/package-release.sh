@@ -49,7 +49,22 @@ export SOURCE_DATE_EPOCH
 # A second run from the same inputs must give the same bytes.
 "$script_dir/package-archives.sh" "$work/binaries" "$work/again"
 diff -r -- "$archives" "$work/again" >&2 || die "two packaging runs gave different bytes"
-(cd "$archives" && sha256sum --check --quiet ./*.sha256) || die "a checksum sidecar does not match its archive"
+# Recompute the complete expected line for every target. A checksum reader
+# follows the filename in the sidecar, which can refer to a different archive.
+(
+  cd -- "$archives"
+  shopt -s dotglob nullglob
+  files=(*)
+  (( ${#files[@]} == 2 * ${#targets[@]} )) || die "unexpected release file count"
+  for target in "${targets[@]}"; do
+    archive="env-vault-$target.tar.gz"
+    [[ "$target" == windows-* ]] && archive="env-vault-$target.zip"
+    [[ -f "$archive" && ! -L "$archive" && -f "$archive.sha256" && ! -L "$archive.sha256" ]] ||
+      die "missing regular archive or sidecar for $archive"
+    sha256sum "$archive" | cmp -s - "$archive.sha256" ||
+      die "$archive.sha256 does not match its archive"
+  done
+)
 
 if [[ -n "$subjects" ]]; then
   mkdir -p -- "$subjects"
