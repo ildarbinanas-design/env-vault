@@ -239,6 +239,21 @@ func runHiddenPromptInput(t *testing.T, kind string, input, want []byte, chunkSi
 	if err != nil || !reflect.DeepEqual(original, after) {
 		t.Fatal("prompt did not restore terminal state")
 	}
+	if kind == "confirmation-invalid" {
+		// In canonical mode an unread paste can remain invisible until the
+		// next reader switches modes. Inspect the queue without echoing it.
+		fd := int(terminal.Fd())
+		after.Lflag &^= unix.ICANON | unix.ECHO
+		after.Cc[unix.VMIN], after.Cc[unix.VTIME] = 0, 0
+		if err := unix.IoctlSetTermios(fd, promptWriteTermios, after); err != nil {
+			t.Fatal("cannot inspect input after refusal")
+		}
+		var scratch [1]byte
+		defer bundle.Wipe(scratch[:])
+		if n, err := unix.Read(fd, scratch[:]); n != 0 || err != nil {
+			t.Fatal("terminal input queue was not empty after refusal")
+		}
+	}
 }
 
 func promptTestWriter(t *testing.T, controller *os.File) *os.File {
