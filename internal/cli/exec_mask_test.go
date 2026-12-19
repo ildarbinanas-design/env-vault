@@ -136,3 +136,22 @@ func TestExecMaskChildEnvironmentEncoding(t *testing.T) {
 		t.Fatal("child-visible value escaped the filter")
 	}
 }
+
+func TestExecMissingCommandBeforeStore(t *testing.T) {
+	setupExecMetadata(t)
+	for _, args := range [][]string{
+		{"exec", "--secret", "absent:MASKED", "--"},
+		{"exec", "--secret", "absent:MASKED", "--", ""},
+		{"--dry-run", "exec", "--secret", "absent:MASKED", "--"},
+		{"--dry-run", "exec", "missing-profile", "--", ""},
+	} {
+		var stdout, stderr bytes.Buffer
+		app := newApp(strings.NewReader(""), &stdout, &stderr)
+		opened := false
+		app.wrapStore = func(s secretstore.Store) secretstore.Store { opened = true; return s }
+		code := app.run(args)
+		if opened || code != apperrors.ExitUsage || !strings.Contains(stderr.String(), "code=USAGE") {
+			t.Errorf("empty command %q: store opened=%t status=%d, want no access and USAGE", args, opened, code)
+		}
+	}
+}

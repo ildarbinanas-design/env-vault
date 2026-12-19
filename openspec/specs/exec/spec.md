@@ -25,6 +25,11 @@ example `-- bash -lc '...'`.
 - **WHEN** the user runs `env-vault exec dev make test`
 - **THEN** env-vault exits `2` with `USAGE` and does not read any secret
 
+#### Scenario: Missing or empty first command argument
+
+- **WHEN** `exec --secret tok:TOKEN --` has no command or the first argument after `--` is an empty string
+- **THEN** env-vault exits `2` with `USAGE` before reading a profile or opening the store, including in dry-run mode
+
 #### Scenario: Child flag
 
 - **WHEN** a child argument after `--` is `--no-mask`
@@ -106,6 +111,11 @@ A start failure for any other reason SHALL fail with `RUNTIME_ERROR`.
 - **WHEN** the user runs `env-vault exec dev -- nope-cmd`
 - **THEN** env-vault exits `127` with `COMMAND_NOT_FOUND` and message `Command not found: nope-cmd`
 
+#### Scenario: Explicit Unix path without execute access
+
+- **WHEN** the command path names a file the caller cannot execute even though another user can
+- **THEN** both normal and dry-run invocations exit `126` with `COMMAND_NOT_EXECUTABLE`
+
 ### Requirement: Standard streams
 
 The child SHALL inherit stdin. By default, `exec` SHALL replace every exact
@@ -153,6 +163,65 @@ diagnostics while the child runs. Child output can break machine-readable stdout
 
 - **WHEN** a program writes the Base64, hex or URL forms of an injected value in multiple chunks
 - **THEN** each supported form is masked, including padding, and unrelated text keeps its original case
+
+### Requirement: Bounded wait for filtered output
+
+After the direct child exits, the CLI SHALL allow up to five seconds for
+both masked streams together. A handled termination signal during the wait
+SHALL end it early. If copying is incomplete, the CLI SHALL preserve child
+failure or report `RUNTIME_ERROR` (exit 1) after child success. It SHALL
+still attempt requested file metadata and SHALL NOT retry stalled child
+output. This limit SHALL NOT restrict the child's runtime.
+
+#### Scenario: Log reader stops consuming
+
+- **WHEN** a reader keeps stdout open without reading, filtered output blocks and the child exits 7
+- **THEN** the CLI stops waiting after five seconds, records `COMMAND_FAILED` if requested and exits 7
+
+#### Scenario: Interrupted drain after successful command
+
+- **WHEN** the child has exited 0, masked stderr is stalled and the CLI receives SIGTERM on Unix
+- **THEN** the CLI ends the wait, records `RUNTIME_ERROR` if requested and exits 1
+
+#### Scenario: Slow command with working output
+
+- **WHEN** a child runs longer than five seconds and then exits 0 with both streams drained
+- **THEN** the CLI exits 0 and preserves all output subject to masking
+
+### Requirement: Bounded CLI result reporting
+
+After child exit, the CLI SHALL share the five-second wait with final
+terminal writes, excluding time spent publishing file metadata. After
+interruption or timeout, it SHALL allow up to 50 ms per destination for
+final diagnostics. Metadata failures SHALL produce at most one warning.
+Failure of an optional warning SHALL NOT suppress a writable machine result
+or change the child's status. A stalled success envelope SHALL cause
+`RUNTIME_ERROR` (exit 1).
+
+#### Scenario: Stalled stdout with working stderr
+
+- **WHEN** a successful child leaves masked stdout blocked and stderr remains writable
+- **THEN** the CLI reports the error code, message and remediation on stderr even without `--output`
+
+#### Scenario: Inherited pipe without output
+
+- **WHEN** a background descendant holds a pipe open after child success and JSON stdout is writable
+- **THEN** the CLI writes a `RUNTIME_ERROR` envelope and exits 1 after the drain expires
+
+#### Scenario: Final diagnostic cannot be delivered
+
+- **WHEN** a child exits 7, metadata publication fails and `--verbose` stderr stalls
+- **THEN** the CLI stops waiting within the shared terminal budget and exits 7
+
+#### Scenario: Silent child with stalled machine result
+
+- **WHEN** a silent child succeeds but stdout cannot accept the JSON success result
+- **THEN** the CLI exits 1 and records `RUNTIME_ERROR` in the requested writable metadata file
+
+#### Scenario: Metadata and terminal output both fail
+
+- **WHEN** metadata publication fails with `--verbose`, stdout is blocked or closed and stderr is writable
+- **THEN** stderr receives exactly one `OUTPUT_WRITE_FAILED` line even if the CLI also tries to publish an error record
 
 ### Requirement: Signal forwarding on Unix
 
@@ -227,6 +296,11 @@ and SHALL NOT change the exit code.
 
 - **WHEN** the child is killed by SIGTERM under ordinary Unix conditions with a writable `--output`
 - **THEN** the file holds `COMMAND_FAILED`, `data.exit_code: 143` and `data.signal: "SIGTERM"`
+
+#### Scenario: Reader closes the diagnostic pipe
+
+- **WHEN** `--verbose` is set, metadata publication fails and stderr has no pipe reader
+- **THEN** the failed diagnostic preserves the child's exit code or signal, including exit zero
 
 ### Requirement: Child success survives a metadata write failure
 

@@ -8,7 +8,8 @@ import (
 	"syscall"
 )
 
-func handleBrokenPipe() func() { return func() {} }
+// HandleBrokenPipe is a no-op on Windows, where writes never raise SIGPIPE.
+func HandleBrokenPipe() func() { return func() {} }
 
 func signalNotifications() chan os.Signal {
 	ch := make(chan os.Signal, 1)
@@ -21,18 +22,8 @@ func stopSignalNotifications(ch chan os.Signal) {
 	close(ch)
 }
 
-func forwardSignals(process *os.Process, ch chan os.Signal) func() {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for sig := range ch {
-			_ = process.Signal(sig)
-		}
-	}()
-	return func() {
-		stopSignalNotifications(ch)
-		<-done
-	}
+func forwardSignal(process *os.Process, sig os.Signal) error {
+	return process.Signal(sig)
 }
 
 // SignalName describes sig. A child on Windows never dies by signal, so this
