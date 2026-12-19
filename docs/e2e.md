@@ -293,8 +293,11 @@ GitHub repository plus Actions run ID, URL, and attempt (or the explicit
 stable placeholders before persistence.
 
 Reports are finalized even after a test failure, while the original non-zero
-status remains authoritative. CI uploads them with `if: always()`, unique
-platform/attempt names, and 30-day retention. Raw JSONL terminal events, JUnit
+status remains authoritative. The runner's `--github-output` option emits
+the current platform's exact report directory only after the final read-only
+scan and syntax check pass. CI can upload sanitized failure reports, with
+unique platform/attempt names and 30-day retention. An interrupted run,
+scan error or incomplete bundle prevents upload. Raw JSONL terminal events, JUnit
 testcase IDs/counts, burn-in repetitions/seeds, and the statement percentage
 recomputed from `coverage.out` are cross-checked against feature and metadata
 evidence. Coverage source paths must resolve to checked-in production CLI

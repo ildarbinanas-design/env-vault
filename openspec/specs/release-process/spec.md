@@ -39,6 +39,22 @@ build and real-backend smoke test for all five release targets
 - **THEN** the `darwin-arm64` job checks licenses and builds on the same Mac
 - **AND** a license failure fails that job and blocks `quality-gate`
 
+### Requirement: Verified E2E report upload
+
+CI SHALL upload only the current platform and Go version's candidate report
+directory after the runner confirms its completeness and final leak scan.
+An interrupted run or failed scan SHALL withhold the artifact.
+
+#### Scenario: Functional failure with complete diagnostics
+
+- **WHEN** an E2E test fails but the final sanitized bundle passes validation
+- **THEN** CI uploads only that verified directory and retains the test failure
+
+#### Scenario: Final report check fails
+
+- **WHEN** a sentinel remains or the runner cannot read a report
+- **THEN** the job fails and uploads no reports
+
 ### Requirement: Version planning
 
 On every push to `main`, the `release-please` job SHALL run Release Please
