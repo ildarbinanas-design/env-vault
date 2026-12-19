@@ -293,7 +293,9 @@ with masking. A failed child keeps its exit status. env-vault records
 After a child completes successfully, a failure to write `--output` keeps exit
 code `0` and the usual success output, including JSON/JSONL with `--quiet`.
 For both successful and failed children, only `--verbose` adds
-`OUTPUT_WRITE_FAILED` on stderr; `--quiet` does not suppress that diagnostic.
+`OUTPUT_WRITE_FAILED` on stderr. The diagnostic appears once even if both
+the result and a subsequent error record fail to publish. `--quiet` does
+not suppress it.
 An older metadata record may remain, so check it before relying on it. env-vault
 does not rerun the child because writing metadata failed.
 

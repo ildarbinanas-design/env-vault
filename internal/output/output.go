@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/ildarbinanas-design/env-vault/internal/atomicfile"
@@ -20,6 +21,9 @@ type Options struct {
 	// ValidateOutputPath rechecks protected input identities immediately before
 	// publishing metadata, including aliases of files created by the command.
 	ValidateOutputPath func() error
+	// A failed machine result can require a second metadata publication.
+	// Share this guard across both renderers to warn once per invocation.
+	MetadataWarningOnce *sync.Once
 }
 
 type ErrorObject struct {
@@ -66,10 +70,20 @@ func (r Renderer) Success(command string, data any, warnings []string) error {
 // Success; only the optional file failure is diagnosed through --verbose.
 func (r Renderer) CommandSucceeded(command string, data any, warnings []string) error {
 	env := r.envelope(true, command, data, warnings, nil)
-	if err := r.writeOutputFile(env); err != nil && r.options.Verbose {
-		fmt.Fprintf(r.stderr, "OUTPUT_WRITE_FAILED: %s\n", err.Error())
-	}
+	r.reportFileFailure(r.writeOutputFile(env))
 	return r.writeSuccess(env)
+}
+
+func (r Renderer) reportFileFailure(err error) {
+	if err == nil || !r.options.Verbose {
+		return
+	}
+	warn := func() { fmt.Fprintf(r.stderr, "OUTPUT_WRITE_FAILED: %s\n", err.Error()) }
+	if once := r.options.MetadataWarningOnce; once != nil {
+		once.Do(warn)
+		return
+	}
+	warn()
 }
 
 func (r Renderer) writeSuccess(env Envelope) error {
@@ -99,9 +113,7 @@ func (r Renderer) writeError(command string, err *apperrors.AppError, data any) 
 		Remediation: err.Remediation,
 	}
 	env := r.envelope(false, command, data, nil, obj)
-	if fileErr := r.writeOutputFile(env); fileErr != nil && r.options.Verbose {
-		fmt.Fprintf(r.stderr, "OUTPUT_WRITE_FAILED: %s\n", fileErr.Error())
-	}
+	r.reportFileFailure(r.writeOutputFile(env))
 	if r.options.JSON || r.options.JSONL {
 		return writeMachine(r.stdout, env, r.options.JSONL)
 	}
@@ -131,9 +143,7 @@ func (r Renderer) CommandFailed(command string, data any, exitCode int, signalNa
 		Remediation: "Inspect the command's output",
 	}
 	env := r.envelope(false, command, data, nil, obj)
-	if err := r.writeOutputFile(env); err != nil && r.options.Verbose {
-		fmt.Fprintf(r.stderr, "OUTPUT_WRITE_FAILED: %s\n", err.Error())
-	}
+	r.reportFileFailure(r.writeOutputFile(env))
 }
 
 func (r Renderer) envelope(ok bool, command string, data any, warnings []string, err *ErrorObject) Envelope {

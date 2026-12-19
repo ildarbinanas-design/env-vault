@@ -100,8 +100,10 @@ error. The direct child's runtime is unrestricted.
 The CLI closes the internal pipes on interruption and preserves publication
 of `--output` metadata. It shares the remaining wait with its own terminal
 writes, prioritizing the machine-readable result over an optional warning.
-After an interrupted drain for a successful child, the error diagnostic gets
-up to 100 ms to reach a working stream. Each pending terminal write owns its
+After the wait expires, each stream gets one final opportunity of up to
+50 ms to report a diagnostic. Both attempts to publish metadata share one
+warning if a failed stdout write requires an error record after the success
+record. Each pending terminal write owns its
 bytes so the process can exit safely if a write stalls. Changing the blocking
 mode of an inherited descriptor could also affect the caller. In-process
 users of the runner wait for all writes before reusing their writers.

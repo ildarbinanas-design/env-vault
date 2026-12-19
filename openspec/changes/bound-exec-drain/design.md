@@ -16,8 +16,9 @@ Own the filtered pipes so the runner observes the child's result independently
 of copying. Give both copies one deadline. Discard unresolved prefixes on
 interruption. Preserve synchronous file metadata and spend only the remaining
 time on terminal writes. Buffer stderr diagnostics until after the stdout
-result so an optional warning cannot suppress it. After interrupted copying
-for a successful command, allow up to 100 ms for the error diagnostic.
+result so an optional warning cannot suppress it. Give each stream up to
+50 ms for its first diagnostic after the deadline. Warn once even if a
+failed machine result causes another failed metadata publication.
 Each pending OS write owns its bytes and SIGPIPE stays handled until exit.
 
 Changing blocking mode on a duplicate descriptor can affect the caller.

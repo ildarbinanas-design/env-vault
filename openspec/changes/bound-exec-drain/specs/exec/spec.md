@@ -29,9 +29,9 @@ output. This limit SHALL NOT restrict the child's runtime.
 ### Requirement: Bounded CLI result reporting
 
 After child exit, the CLI SHALL share the five-second wait with final
-terminal writes, excluding time spent publishing file metadata. If copying
-was interrupted after a successful child, the CLI SHALL allow up to 100 ms
-to report the stream error on stderr or on stdout for JSON and JSONL.
+terminal writes, excluding time spent publishing file metadata. After
+interruption or timeout, it SHALL allow up to 50 ms per destination for
+final diagnostics. Metadata failures SHALL produce at most one warning.
 Failure of an optional warning SHALL NOT suppress a writable machine result
 or change the child's status. A stalled success envelope SHALL cause
 `RUNTIME_ERROR` (exit 1).
@@ -55,3 +55,8 @@ or change the child's status. A stalled success envelope SHALL cause
 
 - **WHEN** a silent child succeeds but stdout cannot accept the JSON success result
 - **THEN** the CLI exits 1 and records `RUNTIME_ERROR` in the requested writable metadata file
+
+#### Scenario: Metadata and terminal output both fail
+
+- **WHEN** metadata publication fails with `--verbose`, stdout is blocked or closed and stderr is writable
+- **THEN** stderr receives exactly one `OUTPUT_WRITE_FAILED` line even if the CLI also tries to publish an error record

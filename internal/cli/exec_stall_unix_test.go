@@ -19,6 +19,49 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func TestExecMetadataWarningAfterStreamFailure(t *testing.T) {
+	setupExecPipe(t)
+	for _, tc := range []struct {
+		name, script string
+		code         int
+	}{
+		{"inherited", "sleep 6 & exit 7", 7},
+		{"blocked-copy", "printf progress; exit 7", 7},
+		{"closed-result", "exit 0", 1},
+		{"blocked-result", "exit 0", 1},
+		{"blocked-copy-and-result", "printf progress; exit 0", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := execPipeCommand(t, "--json", "--verbose", "--output", t.TempDir(), "exec", "--secret", "test:MASKED", "--", "sh", "-c", tc.script)
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			switch tc.name {
+			case "closed-result":
+				r, w, err := os.Pipe()
+				if err != nil {
+					t.Fatal(err)
+				}
+				r.Close()
+				defer w.Close()
+				cmd.Stdout = w
+			case "inherited":
+				// Only the descendant holds the child pipes open.
+			default:
+				cmd.Stdout = stalledPipe(t)
+			}
+			start := time.Now()
+			err := cmd.Run()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.code || time.Since(start) > 8*time.Second {
+				t.Fatalf("want bounded exit %d, got %v", tc.code, err)
+			}
+			if stderr.String() != "OUTPUT_WRITE_FAILED: path is not a regular file\n" {
+				t.Fatalf("got %d metadata warnings, want one", strings.Count(stderr.String(), "OUTPUT_WRITE_FAILED:"))
+			}
+		})
+	}
+}
+
 func TestExecOwnOutputStalls(t *testing.T) {
 	setupExecPipe(t)
 	for _, tc := range []struct {

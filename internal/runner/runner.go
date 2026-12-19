@@ -97,13 +97,9 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	} else {
 		remaining := time.Until(deadline)
 		if copyErr == exec.ErrWaitDelay {
-			// A stalled or interrupted drain must not start a second
-			// five-second wait. Give a successful child's stream error a
-			// brief chance to reach a working destination.
+			// The CLI can still make a brief diagnostic attempt without
+			// starting another five-second wait.
 			remaining = 0
-			if err == nil {
-				remaining = 100 * time.Millisecond
-			}
 		}
 		r.FinishOutput(remaining, signals)
 	}

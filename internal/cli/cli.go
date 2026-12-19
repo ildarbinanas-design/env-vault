@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -63,7 +64,8 @@ func RunAndExit(args []string, stdin io.Reader, stdout, stderr io.Writer) {
 		app.finishExecOutput = func(remaining time.Duration, signals <-chan os.Signal) {
 			// Keep SIGPIPE handled until process exit, including late writes.
 			runner.HandleBrokenPipe()
-			terminal = exitTerminal{file: out, remaining: remaining, signals: signals}
+			terminal = exitTerminal{remaining: remaining, signals: signals}
+			terminal.selectStream(out)
 			// A blocked optional warning must not consume the time needed
 			// to deliver the machine-readable result on stdout.
 			app.stdout, app.stderr = &terminal, &diagnostics
@@ -71,7 +73,7 @@ func RunAndExit(args []string, stdin io.Reader, stdout, stderr io.Writer) {
 	}
 	code, sig := app.runStatus(args)
 	if diagnostics.Len() != 0 {
-		terminal.file = errOut
+		terminal.selectStream(errOut)
 		_, _ = terminal.Write(diagnostics.Bytes())
 	}
 	if sig != nil {
@@ -674,6 +676,7 @@ func (a *App) execCommand() *cobra.Command {
 			}
 			exitCode, err := commandRunner.RunResolved(context.Background(), argv, resolved, noMask)
 			if a.output.Verbose && a.output.OutputPath != "" {
+				a.output.MetadataWarningOnce = new(sync.Once)
 				// The optional metadata diagnostic must never replace a child
 				// result with SIGPIPE, even when output was passed through.
 				stopPipe := runner.HandleBrokenPipe()

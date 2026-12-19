@@ -15,6 +15,14 @@ type exitTerminal struct {
 	signals   <-chan os.Signal
 }
 
+// Give each destination one chance to receive a diagnostic even if the
+// drain or the other destination used up the wait. The two streams together
+// can add at most 100 ms. Retries on the same stream get no extra time.
+func (w *exitTerminal) selectStream(file *os.File) {
+	w.file = file
+	w.remaining = max(w.remaining, 50*time.Millisecond)
+}
+
 func (w *exitTerminal) Write(p []byte) (int, error) {
 	if w.remaining <= 0 {
 		return 0, os.ErrDeadlineExceeded
