@@ -317,14 +317,14 @@ exit 2
 
 func TestReleaseTapStepOpensOnePullRequestAndResumes(t *testing.T) {
 	requireReleaseStepTools(t)
-	if err := exec.Command("base64", "-w0", "/dev/null").Run(); err != nil {
-		t.Skip("the tap script needs GNU base64")
-	}
 	script := releaseStepScript(t, "tap", "Open the tap pull request with auto-merge")
 	const fakeGH = `state="$FAKE_GH_STATE"
 printf '%s\n' "$*" >> "$state/calls"
 blob() { sha256sum "$1" | cut -c1-40; }
-content() { printf '{"sha":"%s","content":"%s"}\n' "$(blob "$1")" "$(base64 -w0 "$1")"; }
+content() { printf '{"sha":"%s","content":"%s"}\n' "$(blob "$1")" "$(base64 < "$1" | tr -d '\r\n')"; }
+base=$(blob "$state/main.rb")
+head=""
+if [[ -f "$state/branch.rb" ]]; then head=$(blob "$state/branch.rb"); fi
 if [[ "$1" == api ]]; then
   shift
   method=GET path="" jq="" ref="" sha="" branch="" body=""
@@ -346,22 +346,27 @@ if [[ "$1" == api ]]; then
   done
   formula="repos/$TAP_REPOSITORY/contents/$FORMULA_PATH"
   case "$method $path" in
-    "GET $formula?ref=main")
-      [[ "$jq" == .content ]] || exit 2
-      base64 -w0 "$state/main.rb"
+    "GET $formula?ref=$base")
+      if [[ "$jq" == .content ]]; then base64 < "$state/main.rb"; else content "$state/main.rb"; fi
       ;;
-    "GET repos/$TAP_REPOSITORY/branches/env-vault-$RELEASE_TAG")
-      [[ -f "$state/branch.rb" ]] || { echo '{"message":"Branch not found"}'; exit 1; }
+    "GET repos/$TAP_REPOSITORY/git/matching-refs/heads/env-vault-$RELEASE_TAG")
+      if [[ -n "${REF_ERROR:-}" ]]; then echo '[]'; echo 'ref lookup failed' >&2; exit 1; fi
+      if [[ -n "${REF_RESPONSE:-}" ]]; then echo "$REF_RESPONSE"; exit 0; fi
+      if [[ -n "$head" ]]; then
+        printf '[{"ref":"refs/heads/env-vault-%s","object":{"type":"commit","sha":"%s"}}]\n' "$RELEASE_TAG" "$head"
+      else
+        echo '[]'
+      fi
       ;;
     "GET repos/$TAP_REPOSITORY/git/ref/heads/main")
       [[ "$jq" == .object.sha ]] || exit 2
-      echo base-commit
+      echo "$base"
       ;;
     "POST repos/$TAP_REPOSITORY/git/refs")
-      [[ "$ref" == "refs/heads/env-vault-$RELEASE_TAG" && "$sha" == base-commit && ! -f "$state/branch.rb" ]] || exit 2
+      [[ "$ref" == "refs/heads/env-vault-$RELEASE_TAG" && "$sha" == "$base" && ! -f "$state/branch.rb" ]] || exit 2
       cp "$state/main.rb" "$state/branch.rb"
       ;;
-    "GET repos/$TAP_REPOSITORY/compare/main...env-vault-$RELEASE_TAG")
+    "GET repos/$TAP_REPOSITORY/compare/$base...$head")
       ahead=0 files="[]"
       if ! cmp -s "$state/main.rb" "$state/branch.rb"; then ahead=1 files="[{\"filename\":\"$FORMULA_PATH\"}]"; fi
       if [[ -f "$state/extra" ]]; then
@@ -372,20 +377,37 @@ if [[ "$1" == api ]]; then
       if [[ -f "$state/compare.json" ]]; then cat "$state/compare.json"; exit 0; fi
       printf '{"ahead_by":%d,"files":%s}\n' "$ahead" "$files"
       ;;
-    "GET $formula?ref=base-commit") content "$state/main.rb" ;;
-    "GET $formula?ref=env-vault-$RELEASE_TAG") content "$state/branch.rb" ;;
+    "GET $formula?ref=$head") content "$state/branch.rb" ;;
     "PUT $formula")
       [[ "$branch" == "env-vault-$RELEASE_TAG" && "$sha" == "$(blob "$state/branch.rb")" ]] || { echo "stale update" >&2; exit 2; }
       base64 -d <<< "$body" > "$state/branch.rb"
+      [[ "$jq" == .commit.sha ]] || exit 2
+      blob "$state/branch.rb"
       ;;
     *) echo "unexpected gh api $method $path" >&2; exit 2 ;;
   esac
   exit 0
 fi
 case "$1 $2" in
-  "pr view") [[ -f "$state/pr" ]] || { echo "no pull requests found" >&2; exit 1; }; cat "$state/pr" ;;
-  "pr create") echo OPEN > "$state/pr" ;;
-  "pr merge") [[ " $* " == *" --auto --squash "* ]] || exit 2; echo auto > "$state/merge" ;;
+  "pr list")
+    [[ " $* " == *" --head env-vault-$RELEASE_TAG --state all --limit 2 "* ]] || exit 2
+    if [[ -n "${PR_ERROR:-}" ]]; then echo '[]'; echo 'PR lookup failed' >&2; exit 1; fi
+    if [[ -n "${PR_RESPONSE:-}" ]]; then echo "$PR_RESPONSE"; exit 0; fi
+    if [[ ! -f "$state/pr" ]]; then echo '[]'; exit 0; fi
+    if [[ -f "$state/queried" && -n "${LATE_HEAD:-}" ]]; then head="$base"; fi
+    touch "$state/queried"
+    jq -nc --arg state "$(cat "$state/pr")" --arg branch "env-vault-$RELEASE_TAG" \
+      --arg base "$base" --arg head "$head" --arg name "${BASE_REF:-main}" --argjson fork "${FORK:-false}" \
+      '[{number:42,state:$state,baseRefName:$name,baseRefOid:$base,headRefName:$branch,headRefOid:$head,isCrossRepository:$fork}]'
+    ;;
+  "pr create")
+    [[ " $* " == *" --base main --head env-vault-$RELEASE_TAG "* && ! -f "$state/pr" ]] || exit 2
+    echo OPEN > "$state/pr"
+    ;;
+  "pr merge")
+    [[ "$3" == 42 && " $* " == *" --auto --squash --match-head-commit $head "* ]] || exit 2
+    echo auto > "$state/merge"
+    ;;
   *) echo "unexpected gh $*" >&2; exit 2 ;;
 esac
 `
@@ -428,7 +450,18 @@ esac
 			compare: `{"ahead_by":1,"files":[{"filename":"Formula/env-vault.rb","previous_filename":".github/workflows/test-formula.yml"}]}`,
 			failure: "changes more than the formula"},
 		{name: "compare response without files", main: previous, branch: released, pr: "OPEN", compare: `{"ahead_by":1}`, failure: "changes more than the formula"},
-		{name: "closed pull request", main: previous, branch: released, pr: "CLOSED", failure: "is CLOSED"},
+		{name: "closed pull request", main: previous, branch: released, pr: "CLOSED", failure: "not open"},
+		{name: "branch lookup failed", main: previous, env: map[string]string{"REF_ERROR": "1"}, failure: "ref lookup failed"},
+		{name: "invalid branch response", main: previous,
+			env: map[string]string{"REF_RESPONSE": `[{"ref":"refs/heads/env-vault-v0.4.0","object":{"type":"commit","sha":"absent"}}]`}, failure: "ambiguous tap branch"},
+		{name: "PR lookup failed", main: previous, env: map[string]string{"PR_ERROR": "1"}, failure: "PR lookup failed"},
+		{name: "similar branch is not an exact match", main: previous,
+			env:       map[string]string{"REF_RESPONSE": `[{"ref":"refs/heads/env-vault-v0.4.01"}]`},
+			mutations: []string{"api --method POST", "api --method PUT", "pr create", "pr merge"}},
+		{name: "two matching PRs", main: previous, branch: released, env: map[string]string{"PR_RESPONSE": "[{},{}]"}, failure: "ambiguous tap pull requests"},
+		{name: "PR to different base", main: previous, branch: released, pr: "OPEN", env: map[string]string{"BASE_REF": "other"}, failure: "identity mismatch"},
+		{name: "PR from fork", main: previous, branch: released, pr: "OPEN", env: map[string]string{"FORK": "true"}, failure: "identity mismatch"},
+		{name: "head changed after diff", main: previous, branch: released, pr: "OPEN", env: map[string]string{"LATE_HEAD": "1"}, failure: "identity mismatch"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			temp := t.TempDir()

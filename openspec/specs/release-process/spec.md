@@ -223,6 +223,23 @@ side is specified in `homebrew-distribution`.
 - **WHEN** the tap already has v0.4.6 and the `tap` job of v0.4.5 is re-run
 - **THEN** the job exits successfully without changing the tap
 
+### Requirement: Confirmed Homebrew branch and pull request
+
+Only a successful lookup proving absence SHALL permit creation of a branch
+or pull request. The workflow SHALL enable auto-merge only for one open
+pull request from the expected tap branch to the tap's `main`, guarded by
+the head commit checked for formula content and changed paths.
+
+#### Scenario: Failed tap lookup
+
+- **WHEN** a branch or pull request lookup fails or returns ambiguous data
+- **THEN** the job stops before any further mutation
+
+#### Scenario: Changed pull request head
+
+- **WHEN** the head no longer matches the checked formula commit
+- **THEN** the workflow refuses to enable auto-merge for that head
+
 ### Requirement: Verification runs without publication
 
 Pull requests that change `release.yml`, the packaging or formula scripts, or

@@ -95,7 +95,8 @@ ruleset on 2026-10-03. Neither should be recreated for the current pipeline.
 ### `homebrew-tap`
 
 - **Allow auto-merge** on (enabled 2026-09-27). The `tap` job merges the
-  formula pull request only through auto-merge.
+  formula pull request only through auto-merge. The job checks the base and
+  head identity and passes the checked head SHA when enabling auto-merge.
 - Ruleset on `main`: changes only through a pull request; required check
   `test` from `.github/workflows/test-formula.yml`; resolved conversations;
   squash only; no force push or deletion; no required approvals; no bypass.
