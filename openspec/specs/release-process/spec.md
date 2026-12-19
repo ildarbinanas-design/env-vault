@@ -101,7 +101,9 @@ with `vcs.modified=false`, the module version to equal the release tag, and
 `--version` to print that version. It SHALL upload each binary before running
 anything else, then smoke-test the platform's real secret store (Windows
 Credential Manager, a throwaway macOS keychain, or `pass` with a throwaway
-GPG key on Linux) with random values that are never printed. The full E2E
+GPG key on Linux) with random values that are never printed. A match or
+an error in the smoke test's output scan SHALL fail the job. Captured child
+streams SHALL NOT be printed on failure. The full E2E
 suite runs in pull request CI on its own builds; release binaries receive only
 these build checks and the backend smoke test.
 
@@ -109,6 +111,11 @@ these build checks and the backend smoke test.
 
 - **WHEN** the build information reports `vcs.modified=true`
 - **THEN** the build job fails and nothing is published
+
+#### Scenario: Backend smoke output scan fails
+
+- **WHEN** the scanner returns an error, even if every store operation passed
+- **THEN** the job fails without printing any captured output
 
 ### Requirement: Deterministic packaging
 

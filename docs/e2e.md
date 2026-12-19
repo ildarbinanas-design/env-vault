@@ -46,6 +46,9 @@ a throwaway macOS keychain, or `pass` with a throwaway GPG key.
 On the disposable macOS runner the smoke test also locks only its temporary
 keychain, requires prompt refusal with exit 4 before child launch, unlocks
 that keychain and verifies value delivery on a new invocation.
+The backend smoke test fails if the output scan finds a generated value or
+cannot complete. Diagnostics include the failed step and exit status where
+available. Captured stdout and stderr stay private even after a clean scan.
 
 Each scenario generates random sentinels at runtime and keeps them out of
 argv and the repository. Tests scan stdout, stderr, normalized contracts,
