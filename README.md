@@ -315,6 +315,8 @@ once. The secret-value size limit does not cap passphrase length.
   a comma separate entries. Other padding is rejected to avoid selecting a
   different service. Check the selection with `--json --dry-run export --out
   vault.evb` and the same service flags. Custom services cannot be discovered.
+  Windows Credential Manager treats service aliases that differ only in case
+  as one selection. The first spelling wins, starting with `env-vault`.
 - `import --verify-only` authenticates and validates the file independently of
   any destination. It reports the format version and record count. It cannot
   confirm the intended selection. Use `import --dry-run` separately to test

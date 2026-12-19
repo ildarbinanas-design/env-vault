@@ -18,6 +18,8 @@ A root-only check would reject stores initialized in subdirectories.
 Consult the destination filesystem for aliases because applying a global
 case fold would merge distinct records on case-sensitive volumes. Keep
 Windows service selection consistent with its native credential comparator.
+Preserve the first spelling across both selectors so a repeated service
+requires no manual correction and each credential is read once.
 
 ## Risks / Trade-offs
 

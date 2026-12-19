@@ -291,8 +291,10 @@ backend with its required session; plaintext config is never a fallback.
 
 Values are limited to 2560 bytes. Secret names are case-insensitive:
 `secret set TOKEN` over `token` reports `overwritten`, with a record ID based on
-the spelling supplied. Service names are compared exactly in listings, so keep
-one spelling per service. Oversized writes return `SECRET_TOO_LARGE`; import
+the spelling supplied. Listings compare the service with the same native
+case-insensitive rule. Export and its dry run select each service once,
+keeping the first spelling across both flags after the implicit `env-vault`.
+Oversized writes return `SECRET_TOO_LARGE`. Import
 checks every value it will write before its first write.
 
 Import also rejects entries that address the same complete Windows credential

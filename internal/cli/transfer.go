@@ -40,7 +40,7 @@ const (
 func (a *App) exportCommand() *cobra.Command {
 	var outPath string
 	var force bool
-	var services, literalServices []string
+	var selectors []serviceSelector
 	cmd := &cobra.Command{
 		Use:   "export --out <path>",
 		Short: "Write stored secret values to an encrypted container",
@@ -49,7 +49,7 @@ func (a *App) exportCommand() *cobra.Command {
 			if outPath == "" {
 				return apperrors.Usage("export", "export requires --out", "Run: env-vault export --out <path>")
 			}
-			selected, err := exportServices("export", services, literalServices)
+			selected, err := exportServices("export", selectors)
 			if err != nil {
 				return err
 			}
@@ -66,6 +66,12 @@ func (a *App) exportCommand() *cobra.Command {
 			store, err := a.store("export")
 			if err != nil {
 				return err
+			}
+			if matcher, ok := store.(secretstore.ServiceMatcher); ok {
+				selected, err = distinctServices(selected, matcher)
+				if err != nil {
+					return backendUnavailable("export", err)
+				}
 			}
 
 			var payload bundle.Payload
@@ -154,8 +160,15 @@ func (a *App) exportCommand() *cobra.Command {
 	// --service replaces the default service; here the default is always
 	// included and these are added to it. Reusing the name for the opposite
 	// relationship would be a trap.
-	cmd.Flags().StringArrayVar(&services, "with-services", nil, "additional services, comma-separated or repeated")
-	cmd.Flags().StringArrayVar(&literalServices, "with-service", nil, "one exact additional service name, repeatable (preserves commas and spaces)")
+	// Preserve the first spelling even when the two flags are interleaved.
+	cmd.Flags().Func("with-services", "additional `services`, comma-separated or repeated", func(value string) error {
+		selectors = append(selectors, serviceSelector{value: value})
+		return nil
+	})
+	cmd.Flags().Func("with-service", "one exact additional service `name`, repeatable (preserves commas and spaces)", func(value string) error {
+		selectors = append(selectors, serviceSelector{value: value, literal: true})
+		return nil
+	})
 	return cmd
 }
 
@@ -296,15 +309,43 @@ func (a *App) importCommand() *cobra.Command {
 	return cmd
 }
 
+type serviceSelector struct {
+	value   string
+	literal bool
+}
+
+func distinctServices(selected []string, matcher secretstore.ServiceMatcher) ([]string, error) {
+	unique := selected[:0]
+next:
+	for _, service := range selected {
+		for _, prior := range unique {
+			equal, err := matcher.MatchService(prior, service)
+			if err != nil {
+				return nil, err
+			}
+			if equal {
+				continue next
+			}
+		}
+		unique = append(unique, service)
+	}
+	return unique, nil
+}
+
 // exportServices resolves the services to read. The default service is always
 // included. Additional ones must be named explicitly, because a keychain
 // offers no way to enumerate the services an application has used.
 //
 // Keep each flag occurrence distinct. A space after a list comma is a
 // separator, while a space at the edge of a service can change its identity.
-func exportServices(command string, lists, literals []string) ([]string, error) {
+func exportServices(command string, selectors []serviceSelector) ([]string, error) {
 	var extra []string
-	for _, list := range lists {
+	for _, selection := range selectors {
+		if selection.literal {
+			extra = append(extra, selection.value)
+			continue
+		}
+		list := selection.value
 		reader := csv.NewReader(strings.NewReader(list))
 		fields, err := reader.Read()
 		if err != nil || strings.ContainsAny(list, "\r\n") {
@@ -323,7 +364,7 @@ func exportServices(command string, lists, literals []string) ([]string, error) 
 	}
 	selected := []string{secretstore.DefaultService}
 	seen := map[string]struct{}{secretstore.DefaultService: {}}
-	for _, service := range append(extra, literals...) {
+	for _, service := range extra {
 		if service == "" {
 			return nil, apperrors.Usage(command, "Empty service name", "Remove the empty entry from the service list")
 		}

@@ -7,4 +7,4 @@
 
 ## 2. Windows
 
-- [ ] 2.1 Align export selection with credential identity, document the behavior and test dry-run and export choices.
+- [x] 2.1 Align export selection with credential identity, document the behavior and test dry-run and export choices.
