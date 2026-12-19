@@ -143,6 +143,14 @@ several forms. For example, these all represent the ordinary word `кот`
 stderr separately, even across writes. With no values to mask, the child
 inherits both streams directly.
 
+After the command exits, `exec` waits up to five seconds for masked output
+to finish. A stalled reader or a background process holding a pipe open
+can cause trailing output to be lost. A handled termination signal ends
+this wait early. If copying is interrupted, `exec` keeps a failed command's
+status and returns `RUNTIME_ERROR` (exit 1) for a successful command.
+It still attempts `--output` metadata and skips further terminal writes.
+The five-second limit starts only after the command exits.
+
 Masking uses pipes, so interactive programs may lose terminal detection.
 Even short matches can change unrelated text, invalidate JSON or corrupt
 binary output. If a trusted command needs the previous raw streams and

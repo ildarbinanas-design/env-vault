@@ -6,12 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"reflect"
 	"runtime"
 	"strings"
-	"sync"
 	"syscall"
-	"time"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
 )
@@ -20,6 +17,10 @@ type CommandRunner struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+
+	// AbandonOutput is only for the CLI process entry point. After this
+	// callback the caller must exit without reusing the terminal streams.
+	AbandonOutput func()
 }
 
 // ValidateArgv checks the invocation before any profile or secret lookups.
@@ -51,19 +52,6 @@ func (r CommandRunner) RunResolved(ctx context.Context, argv []string, resolved 
 	return r.run(ctx, argv, resolved.Env, maskPatterns(resolved))
 }
 
-// Separate filters create two copy goroutines even when both streams go to
-// the same writer. Preserve os/exec's serialization for a shared destination.
-type sharedWriter struct {
-	mu  sync.Mutex
-	dst io.Writer
-}
-
-func (s *sharedWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.dst.Write(p)
-}
-
 func (r CommandRunner) run(ctx context.Context, argv []string, env []string, patterns []pattern) (int, error) {
 	if err := r.Validate(argv); err != nil {
 		return 0, err
@@ -73,30 +61,20 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	cmd.Stdin = r.Stdin
 	cmd.Stdout = r.Stdout
 	cmd.Stderr = r.Stderr
-	var filters []*maskWriter
+	var output maskedOutput
 	if len(patterns) != 0 {
 		stopPipe := HandleBrokenPipe()
 		defer stopPipe()
-		if r.Stdout != nil && reflect.ValueOf(r.Stdout).Comparable() && r.Stdout == r.Stderr {
-			shared := &sharedWriter{dst: r.Stdout}
-			cmd.Stdout, cmd.Stderr = shared, shared
+		defer output.close()
+		if err := output.prepare(cmd, patterns); err != nil {
+			return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to prepare command output", "Check available file descriptors", apperrors.ExitRuntimeError, err)
 		}
-		for _, dst := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
-			if *dst != nil {
-				w := newMaskWriter(*dst, patterns)
-				filters = append(filters, w)
-				*dst = w
-			}
-		}
-		// A background descendant can keep the new pipes open after the
-		// direct child has exited. Bound that wait, not the child's runtime.
-		cmd.WaitDelay = 5 * time.Second
 	}
 	// Subscribe before Start so a fast child cannot become ready while the
 	// parent still has the default signal disposition.
 	signals := signalNotifications()
+	defer stopSignalNotifications(signals)
 	if err := cmd.Start(); err != nil {
-		stopSignalNotifications(signals)
 		if runtime.GOOS != "windows" && stderrors.Is(err, syscall.EACCES) {
 			return apperrors.ExitCommandNotExecutable, notExecutable(argv[0])
 		}
@@ -109,13 +87,13 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 		}
 		return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to start command", remediation, apperrors.ExitRuntimeError, err)
 	}
-	stop := forwardSignals(cmd.Process, signals)
-	defer stop()
-	err := cmd.Wait()
-	for _, filter := range filters {
-		if flushErr := filter.finish(); err == nil {
-			err = flushErr
+	output.start()
+	err := waitForChild(cmd, signals)
+	if copyErr := output.wait(signals, r.AbandonOutput); err == nil {
+		if stderrors.Is(copyErr, exec.ErrWaitDelay) {
+			return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Command exited successfully but output was interrupted", "Check the output reader before running another command", apperrors.ExitRuntimeError, copyErr)
 		}
+		err = copyErr
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -129,6 +107,29 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 		return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Command failed", "Inspect the child process error", apperrors.ExitRuntimeError, err)
 	}
 	return apperrors.ExitSuccess, nil
+}
+
+// Keep the same signal subscription through the transition from forwarding
+// to cancelling a stalled drain. There is no child to signal after Wait.
+func waitForChild(cmd *exec.Cmd, signals chan os.Signal) error {
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case sig := <-signals:
+			if stderrors.Is(forwardSignal(cmd.Process, sig), os.ErrProcessDone) {
+				// Wait has reaped the child but has yet to hand us the
+				// result. Leave a cancellation pending for the drain.
+				select {
+				case signals <- sig:
+				default:
+				}
+				return <-done
+			}
+		case err := <-done:
+			return err
+		}
+	}
 }
 
 func notExecutable(name string) error {

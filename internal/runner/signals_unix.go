@@ -74,27 +74,17 @@ func stopSignalNotifications(ch chan os.Signal) {
 	close(ch)
 }
 
-func forwardSignals(process *os.Process, ch chan os.Signal) func() {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for sig := range ch {
-			// While env-vault and the child share the terminal's foreground
-			// group, a SIGINT or SIGQUIT is taken to come from the terminal,
-			// which already delivered it to the child; forwarding would
-			// deliver it twice. A kill aimed only at env-vault is skipped
-			// too, since the sender cannot be told apart. Without a
-			// terminal, or when the child left the group, they are forwarded.
-			if (sig == os.Interrupt || sig == syscall.SIGQUIT) && terminalDelivered(process.Pid) {
-				continue
-			}
-			_ = process.Signal(sig)
-		}
-	}()
-	return func() {
-		stopSignalNotifications(ch)
-		<-done
+func forwardSignal(process *os.Process, sig os.Signal) error {
+	// While env-vault and the child share the terminal's foreground
+	// group, a SIGINT or SIGQUIT is taken to come from the terminal,
+	// which already delivered it to the child; forwarding would
+	// deliver it twice. A kill aimed only at env-vault is skipped
+	// too, since the sender cannot be told apart. Without a
+	// terminal, or when the child left the group, they are forwarded.
+	if (sig == os.Interrupt || sig == syscall.SIGQUIT) && terminalDelivered(process.Pid) {
+		return nil
 	}
+	return process.Signal(sig)
 }
 
 // SignalName returns the conventional name of sig, such as "SIGTERM", or

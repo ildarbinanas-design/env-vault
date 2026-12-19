@@ -40,6 +40,8 @@ type App struct {
 	// the gated test backend a value limit; like passphraseReader, it is never
 	// assigned outside this package.
 	wrapStore func(secretstore.Store) secretstore.Store
+
+	abandonExecOutput func()
 }
 
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -50,7 +52,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // RunAndExit runs the command and exits the process. When exec's child was
 // killed by a signal, env-vault ends with that same signal where possible.
 func RunAndExit(args []string, stdin io.Reader, stdout, stderr io.Writer) {
-	code, sig := newApp(stdin, stdout, stderr).runStatus(args)
+	app := newApp(stdin, stdout, stderr)
+	app.abandonExecOutput = func() {
+		// A blocked OS write cannot be cancelled portably without changing
+		// the caller's descriptors. Only this process-exiting path may
+		// leave it to the OS. A late EPIPE must not change the exit status.
+		runner.HandleBrokenPipe()
+		// The streams may alias. Publish file metadata only.
+		app.stdout, app.stderr = io.Discard, io.Discard
+	}
+	code, sig := app.runStatus(args)
 	if sig != nil {
 		runner.ExitBySignal(sig)
 	}
@@ -603,7 +614,10 @@ func (a *App) execCommand() *cobra.Command {
 			if err := runner.ValidateArgv(argv); err != nil {
 				return err
 			}
-			commandRunner := runner.CommandRunner{Stdin: a.stdin, Stdout: a.stdout, Stderr: a.stderr}
+			commandRunner := runner.CommandRunner{
+				Stdin: a.stdin, Stdout: a.stdout, Stderr: a.stderr,
+				AbandonOutput: a.abandonExecOutput,
+			}
 			var profileMappings []config.SecretMapping
 			if dash == 1 {
 				cfg, _, _, err := config.LoadForRead(a.configPath)

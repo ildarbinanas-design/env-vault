@@ -8,5 +8,5 @@
 
 ## 2. Output drain
 
-- [ ] 2.1 Bound post-exit copies and verify status, metadata and cancellation with stalled pipes.
-- [ ] 2.2 Document the deadline and exit behavior in the guide, design and exec spec, then validate the specs.
+- [x] 2.1 Bound post-exit copies and verify status, metadata and cancellation with stalled pipes.
+- [x] 2.2 Document the deadline and exit behavior in the guide, design and exec spec, then validate the specs.
