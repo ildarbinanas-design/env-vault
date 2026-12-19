@@ -8,7 +8,8 @@ import (
 	"syscall"
 )
 
-func handleBrokenPipe() func() { return func() {} }
+// HandleBrokenPipe is a no-op on Windows, where writes never raise SIGPIPE.
+func HandleBrokenPipe() func() { return func() {} }
 
 func signalNotifications() chan os.Signal {
 	ch := make(chan os.Signal, 1)

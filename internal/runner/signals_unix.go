@@ -22,10 +22,9 @@ var ignoredAtStart = map[syscall.Signal]bool{
 // terminalForegroundGroup is a variable so tests can stand in for a terminal.
 var terminalForegroundGroup = foregroundGroupOfTerminal
 
-// With filtered output, env-vault writes to the downstream pipe instead
-// of the child. Receive SIGPIPE locally so the copy reports EPIPE and we
-// still wait for the child. Never forward our own write failure to it.
-func handleBrokenPipe() func() {
+// HandleBrokenPipe keeps a failed write to stdout or stderr from replacing
+// the child's status with SIGPIPE. Call the returned function after writing.
+func HandleBrokenPipe() func() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGPIPE)
 	return func() { signal.Stop(ch) }

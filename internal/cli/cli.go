@@ -647,6 +647,12 @@ func (a *App) execCommand() *cobra.Command {
 				return a.renderer().Success("exec", data, nil)
 			}
 			exitCode, err := commandRunner.RunResolved(context.Background(), argv, resolved, noMask)
+			if a.output.Verbose && a.output.OutputPath != "" {
+				// The optional metadata diagnostic must never replace a child
+				// result with SIGPIPE, even when output was passed through.
+				stopPipe := runner.HandleBrokenPipe()
+				defer stopPipe()
+			}
 			if status, ok := apperrors.ExitStatusFrom(err); ok {
 				// The command was killed by a signal.
 				data["exit_code"] = status.Code

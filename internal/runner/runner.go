@@ -75,7 +75,7 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	cmd.Stderr = r.Stderr
 	var filters []*maskWriter
 	if len(patterns) != 0 {
-		stopPipe := handleBrokenPipe()
+		stopPipe := HandleBrokenPipe()
 		defer stopPipe()
 		if r.Stdout != nil && reflect.ValueOf(r.Stdout).Comparable() && r.Stdout == r.Stderr {
 			shared := &sharedWriter{dst: r.Stdout}

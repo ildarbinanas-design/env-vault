@@ -238,6 +238,11 @@ and SHALL NOT change the exit code.
 - **WHEN** the child is killed by SIGTERM under ordinary Unix conditions with a writable `--output`
 - **THEN** the file holds `COMMAND_FAILED`, `data.exit_code: 143` and `data.signal: "SIGTERM"`
 
+#### Scenario: Reader closes the diagnostic pipe
+
+- **WHEN** `--verbose` is set, metadata publication fails and stderr has no pipe reader
+- **THEN** the failed diagnostic preserves the child's exit code or signal, including exit zero
+
 ### Requirement: Child success survives a metadata write failure
 
 After a child that actually ran exits `0` without start, wait or stream
