@@ -394,3 +394,14 @@ be recognized without reading a secret or invoking pass for metadata.
 
 - **WHEN** only the directory of a nested entry has a nonempty `.gpg-id`
 - **THEN** checking that entry uses its metadata and listing its service works
+
+### Requirement: Existing pass aliases
+
+Existence checks SHALL recognize an existing encrypted pass file under an
+equivalent filesystem spelling. Distinct filenames on a case-sensitive
+filesystem SHALL remain distinct.
+
+#### Scenario: Existing differently cased file
+
+- **WHEN** `Probe.gpg` and `probe.gpg` name the same existing file
+- **THEN** checking `probe` reports the existing record without decrypting it

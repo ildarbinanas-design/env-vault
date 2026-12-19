@@ -180,7 +180,14 @@ func (s Store) Exists(ctx context.Context, service, name string) (bool, error) {
 		}
 		return false, nil
 	}
-	return slices.Contains(keys, name), nil
+	if slices.Contains(keys, name) {
+		return true, nil
+	}
+	if pass, ok := kr.(*passRing); ok {
+		exists, err := withContextTimeout(ctx, func() (bool, error) { return pass.existingAlias(name) })
+		return exists, s.backendError(err)
+	}
+	return false, nil
 }
 
 func (s Store) Delete(ctx context.Context, service, name string) error {

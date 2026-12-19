@@ -57,3 +57,80 @@ func TestPassMissingDirectoryIsUnavailable(t *testing.T) {
 		t.Fatal("readiness checks created a password store")
 	}
 }
+
+func TestPassImportRespectsFilesystemIdentity(t *testing.T) {
+	newTransferEnv(t)
+	dir := t.TempDir()
+	single, pair := filepath.Join(dir, "one.evb"), filepath.Join(dir, "two.evb")
+	setSecret(t, "nested/probe", testutil.EphemeralValue(t))
+	mustRunCLI(t, "", transferPassphrase, "export", "--out", single)
+	setSecret(t, "Nested/Probe", testutil.EphemeralValue(t))
+	mustRunCLI(t, "", transferPassphrase, "export", "--out", pair)
+	root := passStub(t)
+	if err := os.Mkdir(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gpg-id"), []byte("recipient-id"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := os.Stat(filepath.Join(root, ".GPG-ID"))
+	fold := err == nil
+	if !fold && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	// Both targets are initially absent. A collision must be caught before
+	// any write, even if the policy otherwise allows overwrites.
+	for _, policy := range []string{"fail", "skip", "overwrite"} {
+		for _, dry := range []bool{true, false} {
+			if !fold && !dry {
+				continue // The stub must never receive a write.
+			}
+			args := []string{"--json", "import", pair, "--on-conflict", policy}
+			if dry {
+				args = append(args, "--dry-run")
+			}
+			code, out, _ := runCLI(t, "", transferPassphrase, args...)
+			if fold {
+				if code != 5 {
+					t.Fatal("case aliases were not rejected before writes")
+				}
+				assertErrorCode(t, out, "BUNDLE_INVALID")
+			} else if code != 0 || strings.Count(out, `"action":"created"`) != 2 {
+				t.Fatal("distinct new entries were not both planned")
+			}
+		}
+	}
+	entryDir := filepath.Join(root, "env-vault", secretstore.DefaultService, "Nested")
+	if err := os.MkdirAll(entryDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(entryDir, "Probe.gpg"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, policy := range []string{"fail", "skip", "overwrite"} {
+		for _, dry := range []bool{true, false} {
+			if !dry && (!fold || policy == "overwrite") {
+				continue
+			}
+			args := []string{"--json", "import", single, "--on-conflict", policy}
+			if dry {
+				args = append(args, "--dry-run")
+			}
+			code, out, _ := runCLI(t, "", transferPassphrase, args...)
+			if fold && policy == "fail" {
+				if code != 2 {
+					t.Fatal("default import ignored existing alias")
+				}
+				assertErrorCode(t, out, "SECRET_EXISTS")
+				continue
+			}
+			action := "created"
+			if fold {
+				action = map[string]string{"skip": "skipped", "overwrite": "overwritten"}[policy]
+			}
+			if code != 0 || !strings.Contains(out, `"action":"`+action+`"`) {
+				t.Fatal("import plan does not match filesystem identity")
+			}
+		}
+	}
+}

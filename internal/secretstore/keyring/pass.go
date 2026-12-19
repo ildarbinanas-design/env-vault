@@ -12,6 +12,11 @@ import (
 	"github.com/ildarbinanas-design/env-vault/internal/secretstore"
 )
 
+type passRing struct {
+	keyring.Keyring
+	root, prefix string
+}
+
 // Pass comes last in discovery. Check its initialization only after the
 // native backends decline. Never treat a refused wallet as a fallback signal.
 func openProduction(cfg keyring.Config, name string) (keyring.Keyring, error) {
@@ -48,7 +53,23 @@ func openProduction(cfg keyring.Config, name string) (keyring.Keyring, error) {
 	if !passInitialized(dir, cfg.PassPrefix, name) {
 		return nil, secretstore.ErrPassUnavailable
 	}
-	return ring, nil
+	return &passRing{Keyring: ring, root: filepath.Clean(dir), prefix: cfg.PassPrefix}, nil
+}
+
+// Keys preserves the directory entry spelling. A lookup can resolve another
+// spelling of that entry on this filesystem without decrypting the value.
+func (r *passRing) existingAlias(name string) (bool, error) {
+	info, err := os.Stat(filepath.Join(r.root, r.prefix, name+".gpg"))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, secretstore.ErrPassUnavailable
+	}
+	return true, nil
 }
 
 // Check recipient metadata without running pass or reading key material.

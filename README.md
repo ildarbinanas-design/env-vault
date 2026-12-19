@@ -346,6 +346,8 @@ user may also be able to inspect process environments through `/proc`.
   or Windows Credential Manager. There is no plaintext production fallback.
 - Initialize the password store before selecting `pass`. A missing store
   reports `BACKEND_UNAVAILABLE` even if the command is installed.
+  If the store ignores case, import treats differently cased names of an
+  existing file as conflicts and refuses a bundle with duplicate destinations.
 - Windows secrets are limited to 2560 bytes and secret names are
   case-insensitive. See [backend details](docs/security.md#backend-assumptions).
 - Unlock a locked macOS keychain in Keychain Access before retrying.

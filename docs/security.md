@@ -265,6 +265,14 @@ to the store root. Listings also recognize stores initialized only within the
 `env-vault` subtree. A nonempty `PASSWORD_STORE_KEY` selects recipients
 directly. These metadata checks cannot confirm that GPG can use a recipient.
 
+An existing pass file can match a differently cased name on a case-insensitive
+volume. Import applies the conflict policy to that file and rejects a bundle
+whose case variants address the same destination. For new files, the check
+uses the macOS volume setting or alternate spellings of existing metadata
+on other systems. If it cannot establish the case rule, it refuses the
+ambiguous import. Use one case convention per password store and avoid
+mixing mounts with different case rules inside it.
+
 Secret Service collections are selected by an env-vault alias where supported,
 otherwise by their exact collection label. KDE saves the alias on the next
 write; GNOME does not support custom aliases. Existing collections keep their
