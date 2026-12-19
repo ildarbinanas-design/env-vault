@@ -375,7 +375,7 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		"Require the resolved E2E reporter":          "env.E2E == 'true'",
 		"Download exact resolved E2E reporter":       "env.E2E == 'true'",
 		"Run E2E and finalize reports":               "env.E2E == 'true'",
-		"Upload current-attempt E2E reports":         "always() && !cancelled() && env.E2E == 'true' && steps.e2e.outputs.verified_report != ''",
+		"Upload current-attempt E2E reports":         "always() && !cancelled() && env.E2E == 'true' && steps.e2e.outputs.report_complete == 'true' && steps.e2e.outputs.verified_report != ''",
 		"Build native release artifact":              "",
 		"Smoke-test the real OS secret store":        "",
 	} {

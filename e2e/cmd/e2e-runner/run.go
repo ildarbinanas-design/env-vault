@@ -365,10 +365,12 @@ func runSuite(opts runOptions) error {
 	// A marker found here indicates an external race or a scanner defect. Make
 	// one fail-closed remediation pass, persist it, then make the read-only
 	// assertion the final filesystem operation.
+	scanErr := errors.Join(leakErr, finalLeakErr)
 	if err := assertNoSentinelMarker(reportDir); err != nil {
 		failures.add(1, "post-sanitization report assertion: %v", err)
 		remediated, remediationErr := scanAndSanitizeLeaks(reportDir, metadata.SentinelRecords, finalFindings)
 		if remediationErr != nil {
+			scanErr = errors.Join(scanErr, remediationErr)
 			failures.add(1, "post-assertion sentinel remediation: %v", remediationErr)
 		} else if remediated.Detected {
 			failures.add(1, "post-assertion sentinel remediation recorded %d location(s)", remediated.Occurrences)
@@ -382,9 +384,7 @@ func runSuite(opts runOptions) error {
 	// No report writes after this point. Only advertise the scanned directory,
 	// even when a test failed and its sanitized diagnostics are worth keeping.
 	if opts.githubOutput {
-		if leakErr != nil || finalLeakErr != nil {
-			failures.add(1, "report scan failed, upload withheld")
-		} else if err := publishReportPath(repoRoot, reportDir); err != nil {
+		if err := publishReportPath(repoRoot, reportDir, scanErr); err != nil {
 			failures.add(1, "withhold E2E upload: %v", err)
 		}
 	} else if err := assertNoSentinelMarker(reportDir); err != nil {
@@ -401,7 +401,10 @@ func runSuite(opts runOptions) error {
 	return nil
 }
 
-func publishReportPath(repoRoot, reportDir string) error {
+func publishReportPath(repoRoot, reportDir string, scanErr error) error {
+	if scanErr != nil {
+		return errors.New("report scan failed")
+	}
 	// A fixed relative path prevents glob expansion and multiline step outputs.
 	relative := filepath.Join("reports", "e2e", "candidate", safePathComponent(runtime.Version()), runtime.GOOS+"-"+runtime.GOARCH)
 	if reportDir != filepath.Join(repoRoot, relative) {
@@ -415,7 +418,8 @@ func publishReportPath(repoRoot, reportDir string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(out, "verified_report=%s\n", filepath.ToSlash(relative)); err != nil {
+	// A partial write of the path must not enable an upload of a parent directory.
+	if _, err := fmt.Fprintf(out, "verified_report=%s\nreport_complete=true\n", filepath.ToSlash(relative)); err != nil {
 		_ = out.Close()
 		return err
 	}
