@@ -384,8 +384,10 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		}
 	}
 	build := namedStep(t, native, "Build native release artifact")
-	if !strings.Contains(build.Run, `go build -trimpath -ldflags="-s -w" -o "dist/${name}/${BINARY}" ./cmd/env-vault`) || strings.Contains(build.Run, "-X ") {
-		t.Fatalf("native build must match the release build flags without a version override: %q", build.Run)
+	if !containsAll(build.Run,
+		`go build -trimpath -ldflags="-s -w" -o "dist/${name}/${BINARY}" ./cmd/env-vault`,
+		`python3 scripts/third-party-notices.py --binary "dist/${name}/${BINARY}"`) || strings.Contains(build.Run, "-X ") {
+		t.Fatalf("native build must match the release build flags and check distributed notices: %q", build.Run)
 	}
 	reporterDownload := namedStep(t, native, "Download exact resolved E2E reporter")
 	if reporterDownload.Uses != downloadAction ||
