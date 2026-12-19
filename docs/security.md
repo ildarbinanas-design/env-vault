@@ -35,7 +35,10 @@ pasted lines without truncation. LF or CR ends a line. Backspace (`0x7f` or
 UTF-8 tail; Ctrl+U clears input, and Ctrl+W removes trailing Unicode whitespace
 and the preceding word. Ctrl+D ends an empty prompt and otherwise has no
 effect. The export prompts each consume one line, even when the passphrase
-and confirmation arrive in the same paste. Windows/BSD prompt editing is
+and confirmation arrive in the same paste. Export recognizes CRLF between
+entries as a single line ending. On rejection it discards input already
+queued on the terminal before restoring echo. This can discard other queued
+keystrokes and cannot cover input sent after the prompt closes. Windows/BSD prompt editing is
 unchanged, and the secret-value limit does not limit transfer passphrases.
 
 Once a hidden secret line exceeds 65536 bytes, further bytes are discarded
