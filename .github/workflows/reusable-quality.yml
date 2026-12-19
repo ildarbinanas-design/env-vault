@@ -304,6 +304,7 @@ jobs:
           path: reporter-tool
 
       - name: Run E2E and finalize reports
+        id: e2e
         if: env.E2E == 'true'
         shell: bash
         env:
@@ -324,6 +325,7 @@ jobs:
           export GOPROXY=off
           go run ./e2e/cmd/e2e-runner run \
             --phase candidate \
+            --github-output \
             --coverage-floor 60 \
             --command-timeout 3m \
             --test-timeout 5m \
@@ -331,6 +333,17 @@ jobs:
             --checksum "dist/${{ matrix.archive }}.sha256" \
             --reporter "$reporter" \
             --reporter-checksum "$reporter.sha256"
+
+      # Keep sanitized diagnostics from failing tests. A failed scan or an
+      # interrupted runner leaves the output unset, so nothing is uploaded.
+      - name: Upload current-attempt E2E reports
+        if: always() && !cancelled() && env.E2E == 'true' && steps.e2e.outputs.verified_report != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: env-vault-e2e-candidate-${{ matrix.id }}-attempt-${{ github.run_attempt }}
+          path: ${{ steps.e2e.outputs.verified_report }}
+          if-no-files-found: error
+          retention-days: 30
 
       # E2E runs on the gated test backend; this runs the release binary
       # against the platform's real secret store.
@@ -348,15 +361,6 @@ jobs:
             sudo apt-get install -y -qq --no-install-recommends pass
           fi
           scripts/backend-smoke.sh "$BINARY_PATH"
-
-      - name: Upload current-attempt E2E reports
-        if: always() && env.E2E == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: env-vault-e2e-candidate-${{ matrix.id }}-attempt-${{ github.run_attempt }}
-          path: reports/e2e/candidate
-          if-no-files-found: error
-          retention-days: 30
 
   e2e-gate:
     if: always() && !cancelled()

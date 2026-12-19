@@ -375,7 +375,7 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		"Require the resolved E2E reporter":          "env.E2E == 'true'",
 		"Download exact resolved E2E reporter":       "env.E2E == 'true'",
 		"Run E2E and finalize reports":               "env.E2E == 'true'",
-		"Upload current-attempt E2E reports":         "always() && env.E2E == 'true'",
+		"Upload current-attempt E2E reports":         "always() && !cancelled() && env.E2E == 'true' && steps.e2e.outputs.verified_report != ''",
 		"Build native release artifact":              "",
 		"Smoke-test the real OS secret store":        "",
 	} {
@@ -395,6 +395,12 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		t.Fatalf("native reporter download must use only the resolved ID in this run: uses=%q with=%v", reporterDownload.Uses, reporterDownload.With)
 	}
 	runE2E := namedStep(t, native, "Run E2E and finalize reports")
+	reportUpload := namedStep(t, native, "Upload current-attempt E2E reports")
+	if runE2E.ID != "e2e" || !strings.Contains(runE2E.Run, "--github-output") ||
+		reportUpload.With["path"] != "${{ steps.e2e.outputs.verified_report }}" ||
+		reportUpload.With["if-no-files-found"] != "error" {
+		t.Fatal("only the runner's verified report directory may be uploaded")
+	}
 	if runE2E.Shell != "bash" ||
 		!containsAll(runE2E.Run, "reporter_name=gotestsum", "gotestsum.exe", "chmod 0755", "export GOPROXY=off", "go run ./e2e/cmd/e2e-runner run", "--reporter", "--reporter-checksum",
 			`--artifact "dist/${{ matrix.archive }}"`, `--checksum "dist/${{ matrix.archive }}.sha256"`) ||
@@ -417,6 +423,7 @@ func TestReusableQualityBuildsTheReleaseTargetsAndRunsE2EOncePerOS(t *testing.T)
 		"Require the resolved E2E reporter",
 		"Download exact resolved E2E reporter",
 		"Run E2E and finalize reports",
+		"Upload current-attempt E2E reports",
 		"Smoke-test the real OS secret store",
 	)
 	if smoke := namedStep(t, native, "Smoke-test the real OS secret store"); !containsAll(smoke.Run, `scripts/backend-smoke.sh "$BINARY_PATH"`) ||

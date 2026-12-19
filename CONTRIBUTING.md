@@ -93,10 +93,10 @@ GOTOOLCHAIN=go1.26.12 scripts/smoke.sh
 GOTOOLCHAIN=go1.26.12 scripts/license-check.sh
 ```
 
-Release-script tests require Bash 4 or newer on `PATH`, plus the GNU tools
-used by the scripts (`sha256sum`, `base64`, and `tar`). macOS ships Bash 3 and
-BSD utilities; install the newer shell and GNU utilities and put their bin
-directories first on `PATH` to run those tests locally. A test that cannot find
+Release-script tests require Bash 4 or newer on `PATH`, plus `sha256sum`,
+`base64`, and GNU `tar` for the archive tests. macOS ships Bash 3 and BSD
+utilities. Put the newer shell and GNU tar first on `PATH` to run those
+tests locally. A test that cannot find
 its required tool skips with a prerequisite message; a skipped test is not a
 successful release-script check.
 

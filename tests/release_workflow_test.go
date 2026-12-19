@@ -99,9 +99,8 @@ func TestReleaseWorkflowPublishesOnlyTheTaggedMainCommit(t *testing.T) {
 			t.Fatalf("%s env=%v, want %v", name, wf.Jobs[name].Env, want)
 		}
 	}
-	// Only the tap's pull request lookup may treat a failure as an answer.
-	if strings.Count(raw, "|| true") != 1 || !strings.Contains(raw, `--json state --jq .state 2>/dev/null || true)"`) {
-		t.Fatal("release workflow ignores a failure outside the tap's pull request lookup")
+	if strings.Contains(raw, "|| true") {
+		t.Fatal("release workflow ignores a failed command")
 	}
 
 	jobNames := make([]string, 0, len(wf.Jobs))
@@ -328,7 +327,7 @@ func TestReleaseWorkflowPublishesOnlyTheTaggedMainCommit(t *testing.T) {
 	if step := namedStep(t, verify, "Verify the published release"); !containsAll(step.Run, append([]string{
 		`.draft == false and .immutable == true`,
 		`gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha`,
-		`sha256sum -c ./*.sha256`,
+		`sha256sum "$archive" | cmp -s - "$archive.sha256"`,
 		"gh attestation verify",
 	}, strictVerification...)...) {
 		t.Fatalf("verify must check immutability, the tag, the checksums and the attestations: %s", step.Run)
@@ -342,7 +341,7 @@ func TestReleaseWorkflowPublishesOnlyTheTaggedMainCommit(t *testing.T) {
 		t.Fatalf("tap must generate the formula from the published release: %s", step.Run)
 	}
 	pr := namedStep(t, tap, "Open the tap pull request with auto-merge")
-	if !containsAll(pr.Run, `gh pr merge "$branch" --repo "$TAP_REPOSITORY" --auto --squash`, `--base main --head "$branch"`) ||
+	if !containsAll(pr.Run, `gh pr merge "$number" --repo "$TAP_REPOSITORY" --auto --squash --match-head-commit "$head"`, `--base main --head "$branch"`) ||
 		strings.Count(pr.Run, "gh pr merge") != 1 {
 		t.Fatalf("tap must merge only through auto-merge after the required check: %s", pr.Run)
 	}

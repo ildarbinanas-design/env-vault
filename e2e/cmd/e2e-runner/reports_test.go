@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -464,6 +465,40 @@ func TestReportSentinelEncodings(t *testing.T) {
 				t.Fatal("marker remained in sanitized reports")
 			}
 		})
+	}
+}
+
+func TestPublishReportPathOnlyAfterFinalChecks(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GITHUB_STEP_SUMMARY", "")
+	output := filepath.Join(root, "github-output")
+	t.Setenv("GITHUB_OUTPUT", output)
+	relative := filepath.Join("reports", "e2e", "candidate", runtime.Version(), runtime.GOOS+"-"+runtime.GOARCH)
+	dir := filepath.Join(root, relative)
+	writeValidReportDirectoryAt(t, dir, runtime.GOOS, runtime.GOARCH)
+	mutateReportMetadata(t, dir, func(metadata *runMetadata) { metadata.Status = "fail" })
+	mustWriteReportFixture(t, root, "github-output", nil)
+	if err := publishReportPath(root, dir); err != nil {
+		t.Fatal("complete failure bundle withheld")
+	}
+	if data, err := os.ReadFile(output); err != nil || string(data) != "verified_report="+filepath.ToSlash(relative)+"\n" {
+		t.Fatal("expected exactly one verified platform directory")
+	}
+	mustWriteReportFixture(t, root, "github-output", nil)
+	if err := publishReportPath(root, filepath.Dir(dir)); err == nil {
+		t.Fatal("candidate parent directory accepted")
+	}
+	mustWriteReportFixture(t, dir, "late.txt", []byte(defaultSentinelPrefix+rand.Text()))
+	if err := publishReportPath(root, dir); err == nil {
+		t.Fatal("late sentinel accepted")
+	}
+	mustWriteReportFixture(t, dir, "late.txt", nil)
+	mustWriteReportFixture(t, dir, "summary.md", nil)
+	if err := publishReportPath(root, dir); err == nil {
+		t.Fatal("incomplete bundle accepted")
+	}
+	if data, err := os.ReadFile(output); err != nil || len(data) != 0 {
+		t.Fatal("an unsafe bundle produced a step output")
 	}
 }
 

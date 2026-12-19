@@ -46,6 +46,9 @@ a throwaway macOS keychain, or `pass` with a throwaway GPG key.
 On the disposable macOS runner the smoke test also locks only its temporary
 keychain, requires prompt refusal with exit 4 before child launch, unlocks
 that keychain and verifies value delivery on a new invocation.
+The backend smoke test fails if the output scan finds a generated value or
+cannot complete. Diagnostics include the failed step and exit status where
+available. Captured stdout and stderr stay private even after a clean scan.
 
 Each scenario generates random sentinels at runtime and keeps them out of
 argv and the repository. Tests scan stdout, stderr, normalized contracts,
@@ -290,8 +293,11 @@ GitHub repository plus Actions run ID, URL, and attempt (or the explicit
 stable placeholders before persistence.
 
 Reports are finalized even after a test failure, while the original non-zero
-status remains authoritative. CI uploads them with `if: always()`, unique
-platform/attempt names, and 30-day retention. Raw JSONL terminal events, JUnit
+status remains authoritative. The runner's `--github-output` option emits
+the current platform's exact report directory only after the final read-only
+scan and syntax check pass. CI can upload sanitized failure reports, with
+unique platform/attempt names and 30-day retention. An interrupted run,
+scan error or incomplete bundle prevents upload. Raw JSONL terminal events, JUnit
 testcase IDs/counts, burn-in repetitions/seeds, and the statement percentage
 recomputed from `coverage.out` are cross-checked against feature and metadata
 evidence. Coverage source paths must resolve to checked-in production CLI
