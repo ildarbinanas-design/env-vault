@@ -57,6 +57,15 @@ func uniqueJSONFields(decoder *json.Decoder) error {
 				}
 			}
 			names = append(names, name)
+			// encoding/json accepts a numeric array or null for a []byte.
+			// v1 requires a Base64 string, including for an empty value.
+			if strings.EqualFold(name, "value") {
+				token, err := decoder.Token()
+				if _, ok := token.(string); err != nil || !ok {
+					return fmt.Errorf("%w: expected a Base64 value", ErrInvalid)
+				}
+				continue
+			}
 			if err := uniqueJSONFields(decoder); err != nil {
 				return err
 			}

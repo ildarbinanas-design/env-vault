@@ -46,9 +46,7 @@ func TestPassBackendScopesSafeSlashNames(t *testing.T) {
 	}
 	root := t.TempDir()
 	passDir := filepath.Join(root, "password-store")
-	if err := os.Mkdir(passDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	markPassDirectory(t, passDir)
 	logPath := filepath.Join(root, "pass.log")
 	passPath := filepath.Join(root, "pass")
 	script := `#!/bin/sh
@@ -143,9 +141,7 @@ func TestExistsReadsKeyListingWithoutDecryptingValue(t *testing.T) {
 	root := t.TempDir()
 	passDir := filepath.Join(root, "password-store")
 	entryDir := filepath.Join(passDir, "env-vault", "team", "registry")
-	if err := os.MkdirAll(entryDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	markPassDirectory(t, entryDir)
 	if err := os.WriteFile(filepath.Join(entryDir, "token.gpg"), []byte("ciphertext"), 0o600); err != nil {
 		t.Fatal(err)
 	}

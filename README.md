@@ -328,6 +328,8 @@ before restoring echo. The secret-value size limit does not cap passphrase lengt
   a comma separate entries. Other padding is rejected to avoid selecting a
   different service. Check the selection with `--json --dry-run export --out
   vault.evb` and the same service flags. Custom services cannot be discovered.
+  Windows Credential Manager treats service aliases that differ only in case
+  as one selection. The first spelling wins, starting with `env-vault`.
 - `import --verify-only` authenticates and validates the file independently of
   any destination. It reports the format version and record count. It cannot
   confirm the intended selection. Use `import --dry-run` separately to test
@@ -357,6 +359,12 @@ user may also be able to inspect process environments through `/proc`.
 
 - Production storage uses macOS Keychain, Linux Secret Service/KWallet/`pass`,
   or Windows Credential Manager. There is no plaintext production fallback.
+- Initialize the password store before selecting `pass`. A missing store
+  reports `BACKEND_UNAVAILABLE` even if the command is installed.
+  If the store ignores case, import treats differently cased names of an
+  existing file as conflicts and refuses a bundle with duplicate destinations.
+  On macOS, `pass` import also checks for equivalent Unicode spellings of
+  service names, even on case-sensitive volumes.
 - Windows secrets are limited to 2560 bytes and secret names are
   case-insensitive. See [backend details](docs/security.md#backend-assumptions).
 - Unlock a locked macOS keychain in Keychain Access before retrying.

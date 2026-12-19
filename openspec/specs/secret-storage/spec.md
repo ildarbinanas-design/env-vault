@@ -40,6 +40,11 @@ variables is set but the gate is incomplete or invalid, every store operation
 SHALL fail closed with `BACKEND_UNAVAILABLE` and SHALL NOT fall back to a
 production backend. The test backend SHALL never be a production fallback.
 
+#### Scenario: A link below the temporary root
+
+- **WHEN** an existing store path component below the temporary root is a symlink, including a dangling final link
+- **THEN** test backend selection fails with `BACKEND_UNAVAILABLE` before reading a test passphrase or creating any files
+
 #### Scenario: Partial gate
 
 - **WHEN** `ENV_VAULT_BACKEND=test` and `ENV_VAULT_TEST_STORE=/tmp/store` are set but `ENV_VAULT_ALLOW_INSECURE_TEST_BACKEND` is not
@@ -377,3 +382,36 @@ of an already displayed system dialog.
 - **WHEN** a mapped item belongs to a locked keychain
 - **THEN** exec returns exit 4 before the value read, including for optional mappings
 - **AND** a later independent invocation after unlocking checks status again and may launch the child on success
+
+### Requirement: Pass store readiness
+
+For explicit and automatically selected pass, store operations SHALL reject
+a missing directory or missing initialization with `BACKEND_UNAVAILABLE`.
+A valid recipient configuration at the root or in the relevant subtree SHALL
+be recognized without reading a secret or invoking pass for metadata.
+
+#### Scenario: Missing store with pass installed
+
+- **WHEN** pass is selected and its directory does not exist
+- **THEN** secret list and import preflight fail with exit 4
+
+#### Scenario: Nested initialization
+
+- **WHEN** only the directory of a nested entry has a nonempty `.gpg-id`
+- **THEN** checking that entry uses its metadata and listing its service works
+
+### Requirement: Existing pass aliases
+
+Existence checks SHALL recognize an existing encrypted pass file under an
+equivalent filesystem spelling. Distinct filenames on a case-sensitive
+filesystem SHALL remain distinct.
+
+#### Scenario: Existing differently cased file
+
+- **WHEN** `Probe.gpg` and `probe.gpg` name the same existing file
+- **THEN** checking `probe` reports the existing record without decrypting it
+
+#### Scenario: Equivalent Unicode service spelling
+
+- **WHEN** NFC and NFD spellings of a service point to the same existing pass file
+- **THEN** either spelling finds the record without renaming or decrypting it

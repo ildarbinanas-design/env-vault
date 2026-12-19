@@ -10,8 +10,12 @@ comma-separated list and may be repeated. Spaces immediately following an unquot
 comma are part of the list separator. Other surrounding
 whitespace SHALL fail with `USAGE` instead of silently selecting a different
 service. Repeated `--with-service` SHALL accept an exact literal name, even
-with surrounding spaces or a comma. Entries SHALL be de-duplicated by exact
-name. An empty entry or invalid service SHALL fail with `USAGE`. Services that are not named SHALL NOT
+with surrounding spaces or a comma. Windows Credential Manager SHALL
+select each service once using
+its native case-insensitive comparison. The first spelling in command-line
+order wins across both flags, with the implicit default always first.
+Other backends SHALL de-duplicate by exact name. An empty entry or invalid
+service SHALL fail with `USAGE`. Services that are not named SHALL NOT
 be exported, because a keychain cannot enumerate them. A missing `--out`
 SHALL fail with `USAGE`. When the selection holds no secret, export SHALL
 fail with `USAGE` and the message `No stored secrets to export`. A secret
@@ -29,6 +33,12 @@ deleted between listing and reading SHALL be skipped. The data SHALL contain
 - **WHEN** both a padded and unpadded service exist
 - **THEN** a padded single --with-services argument fails before opening a store
 - **AND** --with-service selects the exact padded name for dry-run and export alongside the default service
+
+#### Scenario: Windows service aliases
+
+- **WHEN** a Windows export selects `ENV-VAULT`, `Team` and `TEAM` in that order
+- **THEN** export and dry run report only `env-vault` and `Team` and list each once
+- **AND** the container contains each selected physical record once
 
 ### Requirement: Import authentication and validation
 

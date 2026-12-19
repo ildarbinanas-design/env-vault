@@ -2,9 +2,11 @@ package teststore
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/gob"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -20,8 +22,8 @@ const (
 )
 
 type Store struct {
-	path string
-	mu   sync.Mutex
+	rootDir, path string
+	mu            sync.Mutex
 }
 
 type diskData struct {
@@ -29,9 +31,11 @@ type diskData struct {
 }
 
 func EnabledFromEnv() bool {
-	return os.Getenv(BackendEnv) == "test" &&
-		os.Getenv(AllowEnv) == "1" &&
-		os.Getenv(StoreEnv) != ""
+	if !RequestedFromEnv() {
+		return false
+	}
+	_, err := NewFromEnv("test")
+	return err == nil
 }
 
 func RequestedFromEnv() bool {
@@ -49,11 +53,11 @@ func NewFromEnv(command string) (*Store, error) {
 	if path == "" {
 		return nil, apperrors.BackendUnavailable(command, "Test backend store path is missing", "Set ENV_VAULT_TEST_STORE to an absolute path under /tmp", secretstore.ErrUnavailable)
 	}
-	clean := filepath.Clean(path)
-	if !filepath.IsAbs(clean) || !isTempPath(clean) {
+	store, err := tempStore(path)
+	if err != nil {
 		return nil, apperrors.BackendUnavailable(command, "Test backend store path must be under /tmp", "Use ENV_VAULT_TEST_STORE=/tmp/env-vault-test-store", secretstore.ErrUnavailable)
 	}
-	return &Store{path: clean}, nil
+	return store, nil
 }
 
 func (s *Store) Set(_ context.Context, service, name string, value []byte) error {
@@ -131,7 +135,12 @@ func (s *Store) List(_ context.Context, service string) ([]secretstore.Metadata,
 
 func (s *Store) read() (diskData, error) {
 	data := diskData{Services: map[string]map[string][]byte{}}
-	file, err := os.Open(s.path)
+	root, err := s.openRoot()
+	if err != nil {
+		return data, err
+	}
+	defer root.Close()
+	file, err := root.Open(s.path)
 	if os.IsNotExist(err) {
 		return data, nil
 	}
@@ -149,30 +158,98 @@ func (s *Store) read() (diskData, error) {
 }
 
 func (s *Store) write(data diskData) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return err
-	}
-	file, err := os.OpenFile(s.path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	root, err := s.openRoot()
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	if err := gob.NewEncoder(file).Encode(data); err != nil {
+	defer root.Close()
+	parent := filepath.Dir(s.path)
+	if err := root.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	return os.Chmod(s.path, 0o600)
+	// Publish a fresh inode so a hard link cannot cause an in-place
+	// truncation or permission change to a file outside the temporary tree.
+	tmp := filepath.Join(parent, ".env-vault-"+rand.Text())
+	file, err := root.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := gob.NewEncoder(file).Encode(data); err != nil {
+		_ = file.Close()
+		_ = root.Remove(tmp)
+		return err
+	}
+	if err := file.Close(); err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	if err := root.Rename(tmp, s.path); err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
-func isTempPath(path string) bool {
-	candidates := []string{"/tmp", "/private/tmp", filepath.Clean(os.TempDir())}
-	for _, candidate := range candidates {
-		if candidate == "" {
+// Validate even when no file operation follows, e.g. before choosing
+// whether a transfer passphrase may come from test stdin.
+func tempStore(path string) (*Store, error) {
+	if !filepath.IsAbs(path) {
+		return nil, os.ErrInvalid
+	}
+	dirs := []string{os.TempDir()}
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "/tmp")
+	}
+	if runtime.GOOS == "darwin" {
+		dirs = append(dirs, "/private/tmp")
+	}
+	for _, dir := range dirs {
+		dir = filepath.Clean(dir)
+		if !filepath.IsAbs(dir) || dir == filepath.Dir(dir) {
 			continue
 		}
-		candidate = filepath.Clean(candidate)
-		if path == candidate || strings.HasPrefix(path, candidate+string(os.PathSeparator)) {
-			return true
+		rel, err := filepath.Rel(dir, path)
+		if err != nil || rel == "." || !filepath.IsLocal(rel) {
+			continue
+		}
+		// The trusted system directory itself may be an alias (/tmp on macOS).
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil || resolved == filepath.Dir(resolved) {
+			return nil, os.ErrInvalid
+		}
+		s := &Store{rootDir: resolved, path: rel}
+		root, err := s.openRoot()
+		if err != nil {
+			return nil, err
+		}
+		return s, root.Close()
+	}
+	return nil, os.ErrInvalid
+}
+
+// Keep all reads, directory creation and replacement relative to the same
+// open root. Refuse existing links, including dangling ones. A missing
+// suffix is valid during preflight and must not create anything.
+func (s *Store) openRoot() (*os.Root, error) {
+	root, err := os.OpenRoot(s.rootDir)
+	if err != nil {
+		return nil, err
+	}
+	var prefix string
+	for part := range strings.SplitSeq(s.path, string(filepath.Separator)) {
+		prefix = filepath.Join(prefix, part)
+		info, err := root.Lstat(prefix)
+		if os.IsNotExist(err) {
+			break
+		}
+		if err != nil {
+			root.Close()
+			return nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || (prefix != s.path && !info.IsDir()) || (prefix == s.path && !info.Mode().IsRegular()) {
+			root.Close()
+			return nil, os.ErrInvalid
 		}
 	}
-	return false
+	return root, nil
 }
