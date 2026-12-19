@@ -66,8 +66,8 @@ func newMaskWriter(dst io.Writer, patterns []pattern) *maskWriter {
 	return w
 }
 
-// os/exec copies each pipe with io.Copy. A forced pipe close is not EOF:
-// never release a possible secret prefix if the rest could not be read.
+// A forced pipe close is not EOF. Never release a possible secret prefix
+// if the rest could not be read.
 func (w *maskWriter) ReadFrom(src io.Reader) (int64, error) {
 	n, err := io.Copy(struct{ io.Writer }{w}, src)
 	if err != nil {

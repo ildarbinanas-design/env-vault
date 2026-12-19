@@ -29,3 +29,10 @@ func pathHasNonExecutable(name string) bool {
 	}
 	return false
 }
+
+// For a path containing a slash LookPath checks effective execute access
+// at that exact path. A mode bit for a different user is insufficient.
+func checkExplicitPath(name string) error {
+	_, err := exec.LookPath(name)
+	return err
+}

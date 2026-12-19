@@ -155,9 +155,9 @@ func withTerminalForeground(t *testing.T, foreground bool) {
 	t.Cleanup(func() { terminalForegroundGroup = old })
 }
 
-func stopSignalLogger(t *testing.T, child *exec.Cmd, input io.WriteCloser, log string, ch chan os.Signal, observe time.Duration) {
+func stopSignalLogger(t *testing.T, child *exec.Cmd, input io.WriteCloser, log string, observe time.Duration) {
 	t.Helper()
-	ch <- syscall.SIGTERM
+	forwardSignal(child.Process, syscall.SIGTERM)
 	waitFor(t, func() bool { return strings.Contains(logged(log), "term") }, "forwarded SIGTERM")
 	// For the absence check, stay alive briefly after TERM is acknowledged:
 	// Unix does not promise delivery order across different signal numbers.
@@ -184,11 +184,9 @@ func stopSignalLogger(t *testing.T, child *exec.Cmd, input io.WriteCloser, log s
 func TestForwardSignalsSkipsInterruptsTheTerminalAlreadyDelivered(t *testing.T) {
 	withTerminalForeground(t, true)
 	child, log, input := startSignalLogger(t, false)
-	ch := make(chan os.Signal, 4)
-	t.Cleanup(forwardSignals(child.Process, ch))
-	ch <- os.Interrupt
-	ch <- syscall.SIGQUIT
-	stopSignalLogger(t, child, input, log, ch, 50*time.Millisecond)
+	forwardSignal(child.Process, os.Interrupt)
+	forwardSignal(child.Process, syscall.SIGQUIT)
+	stopSignalLogger(t, child, input, log, 50*time.Millisecond)
 	if got := logged(log); got != "term" {
 		t.Fatalf("child received %q, want only term", got)
 	}
@@ -199,13 +197,11 @@ func TestForwardSignalsSkipsInterruptsTheTerminalAlreadyDelivered(t *testing.T) 
 func TestForwardSignalsPassesInterruptsWithoutATerminal(t *testing.T) {
 	withTerminalForeground(t, false)
 	child, log, input := startSignalLogger(t, false)
-	ch := make(chan os.Signal, 4)
-	t.Cleanup(forwardSignals(child.Process, ch))
-	ch <- os.Interrupt
+	forwardSignal(child.Process, os.Interrupt)
 	waitFor(t, func() bool { return logged(log) == "int" }, "forwarded SIGINT")
-	ch <- syscall.SIGQUIT
+	forwardSignal(child.Process, syscall.SIGQUIT)
 	waitFor(t, func() bool { return logged(log) == "int\nquit" }, "forwarded SIGQUIT")
-	stopSignalLogger(t, child, input, log, ch, 0)
+	stopSignalLogger(t, child, input, log, 0)
 	if got := logged(log); got != "int\nquit\nterm" {
 		t.Fatalf("child received %q, want int, quit, term", got)
 	}
@@ -216,13 +212,11 @@ func TestForwardSignalsPassesInterruptsWithoutATerminal(t *testing.T) {
 func TestForwardSignalsPassesInterruptsToAChildInAnotherGroup(t *testing.T) {
 	withTerminalForeground(t, true)
 	child, log, input := startSignalLogger(t, true)
-	ch := make(chan os.Signal, 4)
-	t.Cleanup(forwardSignals(child.Process, ch))
-	ch <- os.Interrupt
+	forwardSignal(child.Process, os.Interrupt)
 	waitFor(t, func() bool { return logged(log) == "int" }, "forwarded SIGINT")
-	ch <- syscall.SIGQUIT
+	forwardSignal(child.Process, syscall.SIGQUIT)
 	waitFor(t, func() bool { return logged(log) == "int\nquit" }, "forwarded SIGQUIT")
-	stopSignalLogger(t, child, input, log, ch, 0)
+	stopSignalLogger(t, child, input, log, 0)
 	if got := logged(log); got != "int\nquit\nterm" {
 		t.Fatalf("child received %q, want int, quit, term", got)
 	}

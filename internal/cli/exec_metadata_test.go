@@ -199,6 +199,20 @@ type execMetadataFailingWriter struct{ err error }
 
 func (w execMetadataFailingWriter) Write([]byte) (int, error) { return 0, w.err }
 
+func TestExecRepeatedMetadataFailureWarnsOnce(t *testing.T) {
+	setupExecMetadata(t)
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "started")
+	var stderr bytes.Buffer
+	stdout := execMetadataFailingWriter{errors.New("stdout unavailable")}
+	args := append([]string{"--json", "--verbose", "--output", dir}, execMetadataArgs("silent", marker, "", "")...)
+	if code := Run(args, strings.NewReader(""), stdout, &stderr); code != apperrors.ExitRuntimeError {
+		t.Fatalf("status=%d, want stdout failure", code)
+	}
+	assertExecStartedOnce(t, marker)
+	assertExecMetadataStderr(t, stderr.String(), "", true)
+}
+
 func TestExecSuccessDoesNotSuppressStdoutErrors(t *testing.T) {
 	setupExecMetadata(t)
 	for _, mode := range []string{"--json", "--jsonl"} {

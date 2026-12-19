@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	stderrors "errors"
@@ -8,6 +9,8 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -40,6 +43,8 @@ type App struct {
 	// the gated test backend a value limit; like passphraseReader, it is never
 	// assigned outside this package.
 	wrapStore func(secretstore.Store) secretstore.Store
+
+	finishExecOutput func(time.Duration, <-chan os.Signal)
 }
 
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -50,7 +55,27 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // RunAndExit runs the command and exits the process. When exec's child was
 // killed by a signal, env-vault ends with that same signal where possible.
 func RunAndExit(args []string, stdin io.Reader, stdout, stderr io.Writer) {
-	code, sig := newApp(stdin, stdout, stderr).runStatus(args)
+	app := newApp(stdin, stdout, stderr)
+	var diagnostics bytes.Buffer
+	var terminal exitTerminal
+	out, outFile := stdout.(*os.File)
+	errOut, errFile := stderr.(*os.File)
+	if outFile && errFile {
+		app.finishExecOutput = func(remaining time.Duration, signals <-chan os.Signal) {
+			// Keep SIGPIPE handled until process exit, including late writes.
+			runner.HandleBrokenPipe()
+			terminal = exitTerminal{remaining: remaining, signals: signals}
+			terminal.selectStream(out)
+			// A blocked optional warning must not consume the time needed
+			// to deliver the machine-readable result on stdout.
+			app.stdout, app.stderr = &terminal, &diagnostics
+		}
+	}
+	code, sig := app.runStatus(args)
+	if diagnostics.Len() != 0 {
+		terminal.selectStream(errOut)
+		_, _ = terminal.Write(diagnostics.Bytes())
+	}
 	if sig != nil {
 		runner.ExitBySignal(sig)
 	}
@@ -600,7 +625,13 @@ func (a *App) execCommand() *cobra.Command {
 				return apperrors.Usage("exec", "exec accepts at most one profile before --", "Run: env-vault exec [profile] -- <cmd> [args...]")
 			}
 			argv := args[dash:]
-			commandRunner := runner.CommandRunner{Stdin: a.stdin, Stdout: a.stdout, Stderr: a.stderr}
+			if err := runner.ValidateArgv(argv); err != nil {
+				return err
+			}
+			commandRunner := runner.CommandRunner{
+				Stdin: a.stdin, Stdout: a.stdout, Stderr: a.stderr,
+				FinishOutput: a.finishExecOutput,
+			}
 			var profileMappings []config.SecretMapping
 			if dash == 1 {
 				cfg, _, _, err := config.LoadForRead(a.configPath)
@@ -644,6 +675,13 @@ func (a *App) execCommand() *cobra.Command {
 				return a.renderer().Success("exec", data, nil)
 			}
 			exitCode, err := commandRunner.RunResolved(context.Background(), argv, resolved, noMask)
+			if a.output.Verbose && a.output.OutputPath != "" {
+				a.output.MetadataWarningOnce = new(sync.Once)
+				// The optional metadata diagnostic must never replace a child
+				// result with SIGPIPE, even when output was passed through.
+				stopPipe := runner.HandleBrokenPipe()
+				defer stopPipe()
+			}
 			if status, ok := apperrors.ExitStatusFrom(err); ok {
 				// The command was killed by a signal.
 				data["exit_code"] = status.Code
@@ -663,7 +701,10 @@ func (a *App) execCommand() *cobra.Command {
 				a.renderer().CommandFailed("exec", data, exitCode, "")
 				return apperrors.NewExitStatus(exitCode)
 			}
-			return a.renderer().CommandSucceeded("exec", data, nil)
+			if err := a.renderer().CommandSucceeded("exec", data, nil); err != nil {
+				return apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to write command result", "Check the output reader before running another command", apperrors.ExitRuntimeError, err)
+			}
+			return nil
 		},
 	}
 	cmd.Flags().StringArrayVar(&directSpecs, "secret", nil, "direct secret mapping <secret-name:ENV_NAME>")

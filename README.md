@@ -155,6 +155,17 @@ several forms. For example, these all represent the ordinary word `кот`
 stderr separately, even across writes. With no values to mask, the child
 inherits both streams directly.
 
+After the command exits, `exec` waits up to five seconds for masked output
+to finish. A stalled reader or a background process holding a pipe open
+can cause trailing output to be lost. A handled termination signal ends
+this wait early. If copying is interrupted, `exec` keeps a failed command's
+status and returns `RUNTIME_ERROR` (exit 1) for a successful command.
+The CLI shares this wait with its own terminal output. If copying is
+interrupted after a successful command, a brief final attempt reports the
+error on stderr or, for JSON and JSONL, stdout. A blocked or closed
+destination may receive no diagnostic. The limit excludes the command's
+runtime and publication of the optional `--output` file.
+
 Masking uses pipes, so interactive programs may lose terminal detection.
 Even short matches can change unrelated text, invalidate JSON or corrupt
 binary output. If a trusted command needs the previous raw streams and
@@ -294,7 +305,9 @@ with masking. A failed child keeps its exit status. env-vault records
 After a child completes successfully, a failure to write `--output` keeps exit
 code `0` and the usual success output, including JSON/JSONL with `--quiet`.
 For both successful and failed children, only `--verbose` adds
-`OUTPUT_WRITE_FAILED` on stderr; `--quiet` does not suppress that diagnostic.
+`OUTPUT_WRITE_FAILED` on stderr. The diagnostic appears once even if both
+the result and a subsequent error record fail to publish. `--quiet` does
+not suppress it.
 An older metadata record may remain, so check it before relying on it. env-vault
 does not rerun the child because writing metadata failed.
 

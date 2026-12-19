@@ -78,10 +78,3 @@ func MinimalEnv(current []string) []string {
 	}
 	return out
 }
-
-func IsExecutable(mode os.FileMode) bool {
-	if runtime.GOOS == "windows" {
-		return true
-	}
-	return mode&0o111 != 0
-}

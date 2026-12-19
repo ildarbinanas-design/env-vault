@@ -6,26 +6,36 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"reflect"
+	"runtime"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
-	"github.com/ildarbinanas-design/env-vault/internal/platform"
 )
 
 type CommandRunner struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
+
+	// FinishOutput is only for the CLI process entry point. It takes over
+	// signal handling and limits final terminal writes until process exit.
+	FinishOutput func(time.Duration, <-chan os.Signal)
+}
+
+// ValidateArgv checks the invocation before any profile or secret lookups.
+// Validate the executable itself only after resolving the mappings.
+func ValidateArgv(argv []string) error {
+	if len(argv) == 0 || argv[0] == "" {
+		return apperrors.Usage("exec", "Command is missing after --", "Run: env-vault exec [profile] -- <cmd> [args...]")
+	}
+	return nil
 }
 
 func (r CommandRunner) Validate(argv []string) error {
-	if len(argv) == 0 {
-		return apperrors.Usage("exec", "Command is missing after --", "Run: env-vault exec [profile] -- <cmd> [args...]")
+	if err := ValidateArgv(argv); err != nil {
+		return err
 	}
 	return validateExecutable(argv[0])
 }
@@ -43,19 +53,6 @@ func (r CommandRunner) RunResolved(ctx context.Context, argv []string, resolved 
 	return r.run(ctx, argv, resolved.Env, maskPatterns(resolved))
 }
 
-// Separate filters create two copy goroutines even when both streams go to
-// the same writer. Preserve os/exec's serialization for a shared destination.
-type sharedWriter struct {
-	mu  sync.Mutex
-	dst io.Writer
-}
-
-func (s *sharedWriter) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.dst.Write(p)
-}
-
 func (r CommandRunner) run(ctx context.Context, argv []string, env []string, patterns []pattern) (int, error) {
 	if err := r.Validate(argv); err != nil {
 		return 0, err
@@ -65,30 +62,23 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	cmd.Stdin = r.Stdin
 	cmd.Stdout = r.Stdout
 	cmd.Stderr = r.Stderr
-	var filters []*maskWriter
+	var output maskedOutput
 	if len(patterns) != 0 {
-		stopPipe := handleBrokenPipe()
+		stopPipe := HandleBrokenPipe()
 		defer stopPipe()
-		if r.Stdout != nil && reflect.ValueOf(r.Stdout).Comparable() && r.Stdout == r.Stderr {
-			shared := &sharedWriter{dst: r.Stdout}
-			cmd.Stdout, cmd.Stderr = shared, shared
+		defer output.close()
+		if err := output.prepare(cmd, patterns); err != nil {
+			return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to prepare command output", "Check available file descriptors", apperrors.ExitRuntimeError, err)
 		}
-		for _, dst := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
-			if *dst != nil {
-				w := newMaskWriter(*dst, patterns)
-				filters = append(filters, w)
-				*dst = w
-			}
-		}
-		// A background descendant can keep the new pipes open after the
-		// direct child has exited. Bound that wait, not the child's runtime.
-		cmd.WaitDelay = 5 * time.Second
 	}
 	// Subscribe before Start so a fast child cannot become ready while the
 	// parent still has the default signal disposition.
 	signals := signalNotifications()
 	if err := cmd.Start(); err != nil {
 		stopSignalNotifications(signals)
+		if runtime.GOOS != "windows" && stderrors.Is(err, syscall.EACCES) {
+			return apperrors.ExitCommandNotExecutable, notExecutable(argv[0])
+		}
 		if stderrors.Is(err, exec.ErrNotFound) {
 			return apperrors.ExitCommandNotFound, apperrors.New("exec", apperrors.CodeCommandNotFound, "Command not found: "+argv[0], "Check the command name or PATH", apperrors.ExitCommandNotFound)
 		}
@@ -98,13 +88,26 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 		}
 		return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to start command", remediation, apperrors.ExitRuntimeError, err)
 	}
-	stop := forwardSignals(cmd.Process, signals)
-	defer stop()
-	err := cmd.Wait()
-	for _, filter := range filters {
-		if flushErr := filter.finish(); err == nil {
-			err = flushErr
+	output.start()
+	err := waitForChild(cmd, signals)
+	deadline := time.Now().Add(5 * time.Second)
+	copyErr := output.wait(signals, deadline, r.FinishOutput != nil)
+	if r.FinishOutput == nil {
+		stopSignalNotifications(signals)
+	} else {
+		remaining := time.Until(deadline)
+		if copyErr == exec.ErrWaitDelay {
+			// The CLI can still make a brief diagnostic attempt without
+			// starting another five-second wait.
+			remaining = 0
 		}
+		r.FinishOutput(remaining, signals)
+	}
+	if err == nil {
+		if stderrors.Is(copyErr, exec.ErrWaitDelay) {
+			return apperrors.ExitRuntimeError, apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Command exited successfully but output was interrupted", "Check the output reader before running another command", apperrors.ExitRuntimeError, copyErr)
+		}
+		err = copyErr
 	}
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -120,30 +123,52 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	return apperrors.ExitSuccess, nil
 }
 
+// Keep the same signal subscription through the transition from forwarding
+// to cancelling a stalled drain. There is no child to signal after Wait.
+func waitForChild(cmd *exec.Cmd, signals chan os.Signal) error {
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case sig := <-signals:
+			if stderrors.Is(forwardSignal(cmd.Process, sig), os.ErrProcessDone) {
+				// Wait has reaped the child but has yet to hand us the
+				// result. Leave a cancellation pending for the drain.
+				select {
+				case signals <- sig:
+				default:
+				}
+				return <-done
+			}
+		case err := <-done:
+			return err
+		}
+	}
+}
+
+func notExecutable(name string) error {
+	return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
+}
+
 func validateExecutable(name string) error {
 	if strings.ContainsRune(name, os.PathSeparator) || strings.Contains(name, "/") {
-		info, err := os.Stat(name)
-		if os.IsNotExist(err) {
+		err := checkExplicitPath(name)
+		switch {
+		case err == nil:
+			return nil
+		case stderrors.Is(err, os.ErrNotExist):
 			return apperrors.New("exec", apperrors.CodeCommandNotFound, "Command not found: "+name, "Check the command path", apperrors.ExitCommandNotFound)
-		}
-		if err != nil {
+		case stderrors.Is(err, syscall.EISDIR), runtime.GOOS != "windows" && stderrors.Is(err, os.ErrPermission):
+			return notExecutable(name)
+		default:
 			return apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to inspect command", "Check command permissions", apperrors.ExitRuntimeError, err)
 		}
-		if info.IsDir() || !platform.IsExecutable(info.Mode()) {
-			return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
-		}
-		return nil
 	}
-	path, err := exec.LookPath(name)
-	if err != nil {
+	if _, err := exec.LookPath(name); err != nil {
 		if stderrors.Is(err, exec.ErrNotFound) && pathHasNonExecutable(name) {
-			return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
+			return notExecutable(name)
 		}
 		return apperrors.New("exec", apperrors.CodeCommandNotFound, "Command not found: "+name, "Check the command name or PATH", apperrors.ExitCommandNotFound)
-	}
-	info, err := os.Stat(filepath.Clean(path))
-	if err == nil && (info.IsDir() || !platform.IsExecutable(info.Mode())) {
-		return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
 	}
 	return nil
 }

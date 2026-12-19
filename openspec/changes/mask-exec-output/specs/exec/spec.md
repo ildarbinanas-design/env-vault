@@ -17,6 +17,11 @@ example `-- bash -lc '...'`.
 - **WHEN** the user runs `env-vault exec dev make test`
 - **THEN** env-vault exits `2` with `USAGE` and does not read any secret
 
+#### Scenario: Missing or empty first command argument
+
+- **WHEN** `exec --secret tok:TOKEN --` has no command or the first argument after `--` is an empty string
+- **THEN** env-vault exits `2` with `USAGE` before reading a profile or opening the store, including in dry-run mode
+
 #### Scenario: Child flag
 
 - **WHEN** a child argument after `--` is `--no-mask`

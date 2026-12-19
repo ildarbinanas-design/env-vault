@@ -22,10 +22,9 @@ var ignoredAtStart = map[syscall.Signal]bool{
 // terminalForegroundGroup is a variable so tests can stand in for a terminal.
 var terminalForegroundGroup = foregroundGroupOfTerminal
 
-// With filtered output, env-vault writes to the downstream pipe instead
-// of the child. Receive SIGPIPE locally so the copy reports EPIPE and we
-// still wait for the child. Never forward our own write failure to it.
-func handleBrokenPipe() func() {
+// HandleBrokenPipe keeps a failed write to stdout or stderr from replacing
+// the child's status with SIGPIPE. Call the returned function after writing.
+func HandleBrokenPipe() func() {
 	ch := make(chan os.Signal, 1)
 	signal.Notify(ch, syscall.SIGPIPE)
 	return func() { signal.Stop(ch) }
@@ -75,27 +74,17 @@ func stopSignalNotifications(ch chan os.Signal) {
 	close(ch)
 }
 
-func forwardSignals(process *os.Process, ch chan os.Signal) func() {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for sig := range ch {
-			// While env-vault and the child share the terminal's foreground
-			// group, a SIGINT or SIGQUIT is taken to come from the terminal,
-			// which already delivered it to the child; forwarding would
-			// deliver it twice. A kill aimed only at env-vault is skipped
-			// too, since the sender cannot be told apart. Without a
-			// terminal, or when the child left the group, they are forwarded.
-			if (sig == os.Interrupt || sig == syscall.SIGQUIT) && terminalDelivered(process.Pid) {
-				continue
-			}
-			_ = process.Signal(sig)
-		}
-	}()
-	return func() {
-		stopSignalNotifications(ch)
-		<-done
+func forwardSignal(process *os.Process, sig os.Signal) error {
+	// While env-vault and the child share the terminal's foreground
+	// group, a SIGINT or SIGQUIT is taken to come from the terminal,
+	// which already delivered it to the child; forwarding would
+	// deliver it twice. A kill aimed only at env-vault is skipped
+	// too, since the sender cannot be told apart. Without a
+	// terminal, or when the child left the group, they are forwarded.
+	if (sig == os.Interrupt || sig == syscall.SIGQUIT) && terminalDelivered(process.Pid) {
+		return nil
 	}
+	return process.Signal(sig)
 }
 
 // SignalName returns the conventional name of sig, such as "SIGTERM", or
