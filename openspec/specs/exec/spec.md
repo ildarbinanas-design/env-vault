@@ -111,6 +111,11 @@ A start failure for any other reason SHALL fail with `RUNTIME_ERROR`.
 - **WHEN** the user runs `env-vault exec dev -- nope-cmd`
 - **THEN** env-vault exits `127` with `COMMAND_NOT_FOUND` and message `Command not found: nope-cmd`
 
+#### Scenario: Explicit Unix path without execute access
+
+- **WHEN** the command path names a file the caller cannot execute even though another user can
+- **THEN** both normal and dry-run invocations exit `126` with `COMMAND_NOT_EXECUTABLE`
+
 ### Requirement: Standard streams
 
 The child SHALL inherit stdin. By default, `exec` SHALL replace every exact

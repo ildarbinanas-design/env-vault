@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
+	"golang.org/x/sys/unix"
 )
 
 func TestNonExecutablePathEntryReturns126(t *testing.T) {
@@ -62,5 +63,23 @@ func TestEmptyCommandIsNotAPathDirectory(t *testing.T) {
 	appErr, ok := apperrors.From(err)
 	if !ok || appErr.Code != apperrors.CodeUsage || appErr.ExitCode != 2 {
 		t.Fatalf("Validate: %v, want USAGE/2", err)
+	}
+}
+
+func TestExplicitPathRequiresExecutePermissionForCaller(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "others-only")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o611); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Access(path, unix.X_OK); err == nil {
+		t.Skip("caller can execute files with only group or other execute bits")
+	}
+	err := (CommandRunner{}).Validate([]string{path})
+	appErr, ok := apperrors.From(err)
+	if !ok || appErr.Code != apperrors.CodeCommandNotExecutable || appErr.ExitCode != 126 {
+		t.Fatalf("Validate: %v, want COMMAND_NOT_EXECUTABLE/126", err)
 	}
 }

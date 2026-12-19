@@ -6,15 +6,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
-	"github.com/ildarbinanas-design/env-vault/internal/platform"
 )
 
 type CommandRunner struct {
@@ -98,6 +97,9 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	signals := signalNotifications()
 	if err := cmd.Start(); err != nil {
 		stopSignalNotifications(signals)
+		if runtime.GOOS != "windows" && stderrors.Is(err, syscall.EACCES) {
+			return apperrors.ExitCommandNotExecutable, notExecutable(argv[0])
+		}
 		if stderrors.Is(err, exec.ErrNotFound) {
 			return apperrors.ExitCommandNotFound, apperrors.New("exec", apperrors.CodeCommandNotFound, "Command not found: "+argv[0], "Check the command name or PATH", apperrors.ExitCommandNotFound)
 		}
@@ -129,30 +131,29 @@ func (r CommandRunner) run(ctx context.Context, argv []string, env []string, pat
 	return apperrors.ExitSuccess, nil
 }
 
+func notExecutable(name string) error {
+	return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
+}
+
 func validateExecutable(name string) error {
 	if strings.ContainsRune(name, os.PathSeparator) || strings.Contains(name, "/") {
-		info, err := os.Stat(name)
-		if os.IsNotExist(err) {
+		err := checkExplicitPath(name)
+		switch {
+		case err == nil:
+			return nil
+		case stderrors.Is(err, os.ErrNotExist):
 			return apperrors.New("exec", apperrors.CodeCommandNotFound, "Command not found: "+name, "Check the command path", apperrors.ExitCommandNotFound)
-		}
-		if err != nil {
+		case stderrors.Is(err, syscall.EISDIR), runtime.GOOS != "windows" && stderrors.Is(err, os.ErrPermission):
+			return notExecutable(name)
+		default:
 			return apperrors.Wrap("exec", apperrors.CodeRuntimeError, "Unable to inspect command", "Check command permissions", apperrors.ExitRuntimeError, err)
 		}
-		if info.IsDir() || !platform.IsExecutable(info.Mode()) {
-			return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
-		}
-		return nil
 	}
-	path, err := exec.LookPath(name)
-	if err != nil {
+	if _, err := exec.LookPath(name); err != nil {
 		if stderrors.Is(err, exec.ErrNotFound) && pathHasNonExecutable(name) {
-			return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
+			return notExecutable(name)
 		}
 		return apperrors.New("exec", apperrors.CodeCommandNotFound, "Command not found: "+name, "Check the command name or PATH", apperrors.ExitCommandNotFound)
-	}
-	info, err := os.Stat(filepath.Clean(path))
-	if err == nil && (info.IsDir() || !platform.IsExecutable(info.Mode())) {
-		return apperrors.New("exec", apperrors.CodeCommandNotExecutable, "Command is not executable: "+name, "Set execute permissions or choose another command", apperrors.ExitCommandNotExecutable)
 	}
 	return nil
 }
