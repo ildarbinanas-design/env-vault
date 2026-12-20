@@ -6,14 +6,11 @@ No open P0 items. See the [completed checks](#completed).
 
 ## P1
 
-- Explain when an operation succeeded but its `--output` file failed. A
-  generic retry recommendation risks repeating a write (question 10).
-- Check the executable before contacting a secret store, including on dry
-  runs. A typo should never prompt for Keychain access (question 11).
-
-Numbers refer to the [OpenSpec questions](openspec/open-questions.md).
+No open P1 items. See the [completed checks](#completed).
 
 ## P2
+
+Numbers refer to the [OpenSpec questions](openspec/open-questions.md).
 
 - Make human profile output safe for terminals and clarify repeat additions
   and case matching on removal (questions 1–3).
@@ -49,6 +46,12 @@ proportionate to a single-user CLI. Security and approval boundaries apply.
 
 ## Completed
 
+- CLI failure handling (P1, questions 10 and 11). A failed metadata write
+  now identifies the operation that succeeded. `exec` checks the executable
+  before backend selection in normal and dry runs, then checks again before
+  launching a real child. See the [output](openspec/specs/cli-output/spec.md#requirement-metadata-write-failure-handling)
+  and [command validation](openspec/specs/exec/spec.md#requirement-command-validation)
+  contracts.
 - Locked macOS login keychain and recovery (P0, 2026-12-20). In a separate
   graphical session, Homebrew v1.0.1 refused both required and optional
   reads without a dialog or child launch. A fresh `exec` delivered the same

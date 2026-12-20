@@ -25,7 +25,6 @@ type CommandRunner struct {
 }
 
 // ValidateArgv checks the invocation before any profile or secret lookups.
-// Validate the executable itself only after resolving the mappings.
 func ValidateArgv(argv []string) error {
 	if len(argv) == 0 || argv[0] == "" {
 		return apperrors.Usage("exec", "Command is missing after --", "Run: env-vault exec [profile] -- <cmd> [args...]")
@@ -54,6 +53,7 @@ func (r CommandRunner) RunResolved(ctx context.Context, argv []string, resolved 
 }
 
 func (r CommandRunner) run(ctx context.Context, argv []string, env []string, patterns []pattern) (int, error) {
+	// The executable may have changed while the store was prompting.
 	if err := r.Validate(argv); err != nil {
 		return 0, err
 	}

@@ -130,6 +130,11 @@ env-vault exec --secret nexus-token:NPM_TOKEN -- make test
 ```
 
 `exec` launches the supplied argv directly and returns the child's exit status.
+After validating the arguments, profile and combined mappings, it checks the
+executable before opening a secret store or checking environment collisions.
+A missing command returns 127. A directory or a Unix file without execute
+access returns 126. These errors take precedence over a missing secret even
+with `--dry-run`. A real launch checks the executable again.
 Use an explicit shell only when needed, for example
 `env-vault exec dev -- bash -lc 'make test'`. See
 [process and signal behavior](openspec/specs/exec/spec.md) for Unix signal handling.
@@ -313,8 +318,20 @@ does not rerun the child because writing metadata failed.
 
 Output-path conflicts detected before execution still prevent the child from
 starting. Errors starting or waiting for the child, copying its streams, or
-writing env-vault's own stdout retain their existing failure behavior. Metadata
-write failures also remain errors for other commands and `exec --dry-run`.
+writing env-vault's own stdout retain their existing failure behavior.
+
+For other commands and `exec --dry-run`, a failed `--output` write after
+success returns `RUNTIME_ERROR` (exit 1). The message confirms the operation
+succeeded. JSON and JSONL identify the completed command, such as
+`profile_create`, in the `command` field. Changes already made remain in
+effect. Check the destination and permissions before deciding whether any
+further action is needed. If the operation itself failed, its error takes
+precedence.
+
+An output conflict detected before the operation returns `USAGE` (exit 2).
+If two paths only become aliases after export creates the encrypted
+container, env-vault protects the container, confirms its creation and
+reports the metadata failure with exit 1. A dry run never claims creation.
 
 Use a separate regular file for `--output`, never a config, config lock or
 transfer container. See the [output, dry-run and version contract](openspec/specs/cli-output/spec.md)

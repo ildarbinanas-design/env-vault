@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
 )
 
 func TestCommandSucceededPreservesOutputContract(t *testing.T) {
@@ -157,22 +159,39 @@ func TestSuccessStillReturnsPublicationError(t *testing.T) {
 	for _, command := range []string{"version", "exec"} {
 		t.Run(command, func(t *testing.T) {
 			t.Parallel()
-			guardErr := errors.New("protected output path")
+			guardErr := apperrors.Usage(command, "protected output path", "Choose another path")
 			guardCalls := 0
 			var stdout, stderr bytes.Buffer
 			renderer := New(&stdout, &stderr, Options{
 				JSON: true, Verbose: true, OutputPath: filepath.Join(t.TempDir(), "meta.json"),
 				ValidateOutputPath: func() error {
 					guardCalls++
+					if guardCalls > 1 {
+						return nil // A retry could publish an error over the prior file.
+					}
 					return guardErr
 				},
 			})
 			data := map[string]any{"version": "test", "dry_run": true}
-			if err := renderer.Success(command, data, nil); !errors.Is(err, guardErr) {
+			err := renderer.Success(command, data, nil)
+			if !errors.Is(err, guardErr) {
 				t.Fatalf("error = %v, want publication guard failure", err)
 			}
 			if guardCalls != 1 || stdout.Len() != 0 || stderr.Len() != 0 {
 				t.Fatalf("guard calls=%d stdout bytes=%d stderr bytes=%d, want one guard and no output", guardCalls, stdout.Len(), stderr.Len())
+			}
+			appErr, ok := apperrors.From(err)
+			if !ok || appErr.Command != command || appErr.Code != apperrors.CodeRuntimeError || appErr.ExitCode != 1 {
+				t.Fatal("late publication guard must report a runtime error for the completed command")
+			}
+			if err := renderer.Error(command, appErr); err != nil {
+				t.Fatal(err)
+			}
+			if guardCalls != 1 || stderr.String() != "OUTPUT_WRITE_FAILED: "+guardErr.Error()+"\n" {
+				t.Fatal("expected one publication attempt and one diagnostic for the original failure")
+			}
+			if bytes.Contains(stdout.Bytes(), []byte(guardErr.Message)) {
+				t.Fatal("publication cause leaked into the envelope")
 			}
 		})
 	}

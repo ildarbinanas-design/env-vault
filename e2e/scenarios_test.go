@@ -676,6 +676,14 @@ func testExecMissingSecretNoChild(sc *scenario) {
 	if got := parseEnvelope(sc.t, notFound); got.Error == nil || got.Error.Code != "COMMAND_NOT_FOUND" {
 		sc.t.Fatalf("unexpected command-not-found result: %#v", got)
 	}
+	for _, mode := range [][]string{{"--json"}, {"--json", "--dry-run"}} {
+		args := append(mode, "exec", "--secret", "missing:TOKEN", "--", filepath.Join(sc.root, "absent-command"))
+		unavailable := sc.run(args...)
+		wantExit(sc.t, unavailable, 127)
+		if got := parseEnvelope(sc.t, unavailable); got.Error == nil || got.Error.Code != "COMMAND_NOT_FOUND" {
+			sc.t.Fatal("missing executable must take precedence over a missing secret")
+		}
+	}
 	file := filepath.Join(sc.root, "not-executable")
 	if err := os.WriteFile(file, []byte("not an executable"), 0o600); err != nil {
 		sc.t.Fatal(err)
@@ -873,7 +881,9 @@ func testOutputJSONJSONLFile(sc *scenario) {
 	wantExit(sc.t, runtimeFailure, 1)
 	wantEmpty(sc.t, runtimeFailure.Stderr, "non-verbose runtime error stderr")
 	gotRuntime := parseEnvelope(sc.t, runtimeFailure)
-	if gotRuntime.OK || gotRuntime.Command != "root" || gotRuntime.Error == nil || gotRuntime.Error.Code != "RUNTIME_ERROR" || gotRuntime.Error.Message != "Unexpected runtime error" {
+	if gotRuntime.OK || gotRuntime.Command != "version" || gotRuntime.Error == nil || gotRuntime.Error.Code != "RUNTIME_ERROR" ||
+		gotRuntime.Error.Message != "Operation succeeded but --output metadata could not be written" ||
+		strings.Contains(gotRuntime.Error.Remediation, "Retry") {
 		sc.t.Fatalf("output-write runtime contract changed: %#v", gotRuntime)
 	}
 
@@ -884,11 +894,19 @@ func testOutputJSONJSONLFile(sc *scenario) {
 	verboseRuntime := sc.run("--verbose", "--json", "--output", verboseOutput, "version")
 	wantExit(sc.t, verboseRuntime, 1)
 	gotVerboseRuntime := parseEnvelope(sc.t, verboseRuntime)
-	if gotVerboseRuntime.OK || gotVerboseRuntime.Command != "root" || gotVerboseRuntime.Error == nil || gotVerboseRuntime.Error.Code != "RUNTIME_ERROR" {
+	if gotVerboseRuntime.OK || gotVerboseRuntime.Command != "version" || gotVerboseRuntime.Error == nil || gotVerboseRuntime.Error.Code != "RUNTIME_ERROR" {
 		sc.t.Fatalf("verbose output-write runtime contract changed: %#v", gotVerboseRuntime)
 	}
 	wantContains(sc.t, verboseRuntime.Stderr, "OUTPUT_WRITE_FAILED:", "verbose runtime diagnostic")
 	wantNotContains(sc.t, verboseRuntime.Stderr, `"code":"RUNTIME_ERROR"`, "verbose runtime stderr")
+
+	saved := sc.run("--json", "--output", badOutput, "profile", "create", "saved-before-output")
+	wantExit(sc.t, saved, 1)
+	if got := parseEnvelope(sc.t, saved); got.Command != "profile_create" || got.Error == nil ||
+		got.Error.Code != "RUNTIME_ERROR" || !strings.Contains(got.Error.Remediation, "remain in effect") {
+		sc.t.Fatal("metadata failure did not identify the completed profile operation")
+	}
+	wantExit(sc.t, sc.run("profile", "show", "saved-before-output"), 0)
 
 	verbose := sc.run("--verbose", "--json", "--output", badOutput, "secret", "check", "missing")
 	wantExit(sc.t, verbose, 3)
