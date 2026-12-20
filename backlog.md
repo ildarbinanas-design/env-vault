@@ -2,21 +2,7 @@
 
 ## P0
 
-- Verify the locked-read guard and recovery in a separate macOS test session
-  using the [isolated procedure](docs/e2e.md#planned-isolated-macos-session-check).
-  The adapter now checks the owning keychain before requesting data. Test
-  doubles cover refusal, deadline and retry. Confirm whether this prevents
-  recurring native dialogs after a locked login-keychain timeout
-  on macOS and verify successful `exec` after recovery.
-  The [v0.4.5 follow-up](docs/e2e.md#locked-macos-login-session-follow-up-2026-10-03)
-  distinguished explicit cancellation (2.605 seconds) from an unattended
-  backend timeout (120.023 seconds); both failed without launching the child.
-  The system dialog remained after the timeout and immediately reappeared
-  after Cancel. Entering the password restored the unlocked state but did
-  not stop the recurring windows. The temporary record was removed and the
-  initial keychain state restored; successful `exec` after recovery remains
-  unverified. Disposable CI keychains do not establish these user-session
-  facts.
+No open P0 items. See the [completed checks](#completed).
 
 ## P1
 
@@ -51,16 +37,19 @@ Gated by [ADR 0013](docs/adr/0013-owner-benefit-scope.md) — same rule as P1.
 
 ## Completed
 
+- Locked macOS login keychain and recovery (P0, 2026-12-20). In a separate
+  graphical session, Homebrew v1.0.1 refused both required and optional
+  reads without a dialog or child launch. A fresh `exec` delivered the same
+  value after manual unlock and one-time approval. See the
+  [observations and limits](docs/e2e.md#isolated-macos-login-keychain-check-2026-12-20).
 - Profile diagnostics, offline container verification, exact service
   selection, encoded E2E leak checks and profile completion are implemented.
-  Homebrew distribution of completions requires the matching tap checker
-  and a new release. The macOS interactive check remains open above.
+  The Homebrew formula installs the completions.
 
 - Manual macOS login-session check on 2026-10-03 using the Homebrew v0.4.3
   binary: set/check/list, explicit refusal, one-time approval, exact value
   delivery to the child, and removal of the temporary records passed. See
-  [session observations and limits](docs/e2e.md#manual-macos-login-session-check-2026-10-03);
-  locked-keychain behavior remains P0 above.
+  [session observations and limits](docs/e2e.md#manual-macos-login-session-check-2026-10-03).
 - Secret import/export. **Delivered 2026-08-14,
   [ADR 0010](docs/adr/0010-encrypted-secret-transfer-container.md):** the
   original P1 scoping ("profile import/export without values") was dropped as
@@ -78,8 +67,8 @@ Gated by [ADR 0013](docs/adr/0013-owner-benefit-scope.md) — same rule as P1.
 - Native CI covers disposable macOS keychains, Windows Credential Manager,
   Linux `pass`, and an isolated Debian Secret Service session. Unit/race tests,
   all five build targets, Windows config burn-in, and pinned v0.4.2 container
-  import compatibility remain required. These checks do not replace the
-  outstanding macOS user-session exercise above.
+  import compatibility remain required. Native login-session observations
+  are recorded separately.
 - Pinned automated license gate before release publication.
 - Verify public GitHub repository settings after first push. **Verified
   2026-07-30** by the release planning check. ADR 0011 (2026-09-29) removed

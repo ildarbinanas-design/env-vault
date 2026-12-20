@@ -15,4 +15,4 @@
 ## 3. Delivery and manual acceptance
 
 - [x] 3.1 Sync specifications and user documentation, run relevant checks and obtain independent review.
-- [ ] 3.2 In a separate macOS test session, confirm locked refusal, absence of recurring dialogs and successful exec after recovery without touching the owner's login keychain.
+- [x] 3.2 In a separate macOS test session, confirm locked refusal, absence of recurring dialogs and successful exec after recovery without touching the owner's login keychain.
