@@ -35,7 +35,8 @@ and delta specs. Close a question here when the behavior is resolved or accepted
    count. Ordinary export, import and their dry runs print `ok`. Which safe
    counts would help distinguish planned, skipped and completed work?
 - **#7 Backend checks on dry runs.** `secret set` validates the backend selection
-   and test gate. `secret delete` checks the name and confirmation only.
+   and test gate. `secret delete` checks the name, service and confirmation
+   without opening the backend.
    Should both validate the selection without contacting a production store?
 - **#8 Custom services.** Transfer supports exact selection. Profile checks,
    `exec` and `secret list` still use the default service. Is there a use
