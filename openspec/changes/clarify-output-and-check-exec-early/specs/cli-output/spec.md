@@ -30,10 +30,11 @@ A flag-parsing failure SHALL leave metadata files untouched.
 
 For every command except a completed, non-dry-run `exec`, a failure to write
 the `--output` file of a successful result SHALL fail the command with
-`RUNTIME_ERROR` (exit `1`) and SHALL suppress the success output. The error
-SHALL identify the completed subcommand, state that the operation succeeded
-and metadata publication failed, and direct the caller to check the output
-destination. It SHALL NOT recommend repeating the operation or include the
+`RUNTIME_ERROR` (exit `1`) and SHALL suppress the success output. In JSON and
+JSONL the error envelope's `command` SHALL identify the completed subcommand.
+In every mode the error SHALL state that the operation succeeded and metadata
+publication failed, and direct the caller to check the output destination.
+It SHALL NOT recommend repeating the operation or include the
 underlying error in the envelope. The CLI SHALL preserve any completed
 changes and SHALL NOT attempt a second publication to the failed destination.
 
