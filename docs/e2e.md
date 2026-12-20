@@ -352,8 +352,8 @@ tests do not fetch a baseline or use the network.
 
 Disposable macOS checks do not verify prompts or access decisions in the
 owner's login session. The manual observations below cover explicit refusal,
-approval, and a locked-keychain timeout. Recovery from the repeated native
-dialogs remains in the backlog.
+approval, a locked-keychain timeout, and the later
+[guarded read and recovery check](#isolated-macos-login-keychain-check-2026-12-20).
 
 ## Manual macOS login-session check (2026-10-03)
 
@@ -392,9 +392,7 @@ keychain and search list matched their initial state. The temporary records
 and helper scripts were removed; existing records and their access controls
 were unchanged. No password or keychain settings were changed.
 
-This is a manual observation record, not automated coverage. The controlled
-locked-keychain follow-up below distinguishes cancellation from timeout;
-reliable recovery remains open in [the backlog](../backlog.md#p0).
+The controlled follow-up below distinguishes cancellation from timeout.
 
 ## Locked macOS login-session follow-up (2026-10-03)
 
@@ -456,17 +454,45 @@ Cancel actions, then confirmed that no dialogs remained or reappeared.
 
 The clean repeat confirms that the command timeout does not guarantee that
 the native dialog disappears or stays closed after Cancel. It does not
-establish which component retains or reopens the dialog. The repeated-dialog
-problem and verification of successful `exec` after recovery remain open in
-[the backlog](../backlog.md#p0).
+establish which component retains or reopens the dialog.
 
-## Planned isolated macOS session check
+## Isolated macOS login keychain check (2026-12-20)
 
-This follow-up to the [recorded observations](#locked-macos-login-session-follow-up-2026-10-03)
-has not been run. [P0 remains open](../backlog.md#p0). The adapter tests use
-fake item references and a simulated clock. They cannot establish how the
-login session handles native dialogs, including a relock between the status
-check and the password request.
+The [Homebrew v1.0.1 release](https://github.com/ildarbinanas-design/env-vault/releases/tag/v1.0.1)
+passed the locked-read and recovery check on macOS 26.6.2 (25G83), arm64.
+The installed binary matched the attested release from
+`e14f1503ae76b710871e38c48fa354bcf04b1b03`. A separate standard account
+ran the check in its own graphical session. The owner's login keychain
+was outside the test.
+
+An earlier setup attempt stopped before locking. The operator confirmed
+cleanup of that attempt's disposable item. The harness verified its owning
+keychain, deleted it and confirmed `MISSING_SECRET` before starting again.
+
+The harness created a fresh item through stdin and verified from metadata
+that it belonged to the test account's login keychain. It confirmed the
+lock with `SecKeychainGetStatus` before and after each locked read. The
+operator reported no prompt after locking or during either invocation,
+including the ten-second observation period after each.
+
+| Invocation with the same item | Elapsed | Result |
+|---|---:|---|
+| Required mapping, locked | 14 ms | Exit 4, `BACKEND_UNAVAILABLE`, no child |
+| Optional mapping, locked | 10 ms | Exit 4, `BACKEND_UNAVAILABLE`, no child |
+| Fresh `exec` with the required mapping after manual unlock | 8,741 ms | Exit 0, child started and verified the value in memory |
+
+Both refusals returned the remediation "Unlock the keychain containing this
+item in Keychain Access, then retry". The successful invocation included
+one-time access approval. The operator reported no recurring dialog.
+The harness deleted the item and confirmed exit 3, `MISSING_SECRET`.
+The login keychain was unlocked again and the default and search list
+matched their initial state.
+
+This closes the check for an already locked login keychain. A relock
+between the status check and the data request remains possible. This run
+did not exercise dismissal of a dialog already open at timeout.
+
+### Procedure for a repeat check
 
 - Use a separate macOS test account and its login keychain. Create a disposable
   record with a runtime-generated value supplied through a hidden prompt or
