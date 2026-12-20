@@ -57,10 +57,22 @@ func New(stdout, stderr io.Writer, options Options) Renderer {
 	}
 }
 
+// A publication failure is reported after the operation has already succeeded.
+// Keep its cause for --verbose without publishing another envelope to that path.
+type publicationFailure struct{ error }
+
+func (e publicationFailure) Unwrap() error { return e.error }
+
 func (r Renderer) Success(command string, data any, warnings []string) error {
 	env := r.envelope(true, command, data, warnings, nil)
 	if err := r.writeOutputFile(env); err != nil {
-		return err
+		message := "Operation succeeded but --output metadata could not be written"
+		if dryRun, ok := boolFromData(data, "dry_run"); command == "export" && ok && !dryRun {
+			message = "Encrypted container created but --output metadata could not be written"
+		}
+		return apperrors.Wrap(command, apperrors.CodeRuntimeError, message,
+			"Check the --output path and permissions. Any changes already made remain in effect",
+			apperrors.ExitRuntimeError, publicationFailure{err})
 	}
 	return r.writeSuccess(env)
 }
@@ -113,7 +125,11 @@ func (r Renderer) writeError(command string, err *apperrors.AppError, data any) 
 		Remediation: err.Remediation,
 	}
 	env := r.envelope(false, command, data, nil, obj)
-	r.reportFileFailure(r.writeOutputFile(env))
+	if failure, ok := err.Cause.(publicationFailure); ok {
+		r.reportFileFailure(failure.error)
+	} else {
+		r.reportFileFailure(r.writeOutputFile(env))
+	}
 	if r.options.JSON || r.options.JSONL {
 		return writeMachine(r.stdout, env, r.options.JSONL)
 	}

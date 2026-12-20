@@ -73,6 +73,13 @@ sharing and access violations and never deletes the previous file first.
 
 ## Exec
 
+The CLI validates the selected profile and combined mapping targets before
+checking the command. An unusable executable stops both normal and dry runs
+before backend selection, environment collision checks or credential lookup.
+The runner rechecks the executable after resolution because it may have
+changed while the owner was approving access. The OS still decides whether
+the program can actually start.
+
 `exec` runs the argv directly. A shell is involved only when the user names
 one, which keeps quoting and injection under the user's control. Unix signal
 forwarding skips SIGINT and SIGQUIT while env-vault and the child share the

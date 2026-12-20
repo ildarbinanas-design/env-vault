@@ -652,11 +652,7 @@ func (a *App) execCommand() *cobra.Command {
 				}
 				directMappings = append(directMappings, mapping)
 			}
-			store, err := a.store("exec")
-			if err != nil {
-				return err
-			}
-			resolved, err := runner.Resolve(context.Background(), store, profileMappings, directMappings, runner.ResolveOptions{
+			resolver, err := runner.NewResolver(profileMappings, directMappings, runner.ResolveOptions{
 				Command:     "exec",
 				Service:     secretstore.DefaultService,
 				OverrideEnv: overrideEnv,
@@ -668,6 +664,14 @@ func (a *App) execCommand() *cobra.Command {
 				return err
 			}
 			if err := commandRunner.Validate(argv); err != nil {
+				return err
+			}
+			store, err := a.store("exec")
+			if err != nil {
+				return err
+			}
+			resolved, err := resolver.Resolve(context.Background(), store)
+			if err != nil {
 				return err
 			}
 			data := execData(argv, resolved, overrideEnv, cleanEnv, a.dryRun(cmd))

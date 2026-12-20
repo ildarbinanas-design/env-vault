@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ildarbinanas-design/env-vault/internal/config"
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
 	"github.com/ildarbinanas-design/env-vault/internal/output"
 )
@@ -160,6 +161,48 @@ func TestExecMetadataFailurePreservesNonzeroChildStatus(t *testing.T) {
 				t.Fatal("failed child stdout changed or includes an envelope")
 			}
 			assertExecMetadataStderr(t, stderr.String(), execMetadataStderr, verbose)
+		})
+	}
+}
+
+func TestProfileSavedBeforeMetadataFailure(t *testing.T) {
+	setupExecMetadata(t)
+	for _, mode := range []string{"human", "json", "jsonl"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			cfgPath := filepath.Join(dir, "profiles.yaml")
+			args := []string{"--quiet", "--verbose", "--config", cfgPath, "--output", dir}
+			if mode != "human" {
+				args = append(args, "--"+mode)
+			}
+			var stdout, stderr bytes.Buffer
+			code := Run(append(args, "profile", "create", "dev"), strings.NewReader(""), &stdout, &stderr)
+			if code != 1 || strings.Count(stderr.String(), "OUTPUT_WRITE_FAILED:") != 1 {
+				t.Fatal("expected runtime error and a single publication diagnostic")
+			}
+			cfg, err := config.Load(cfgPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, found := cfg.Profiles["dev"]; !found {
+				t.Fatal("profile was not saved")
+			}
+			if mode == "human" {
+				if stdout.Len() != 0 || !strings.Contains(stderr.String(), "code=RUNTIME_ERROR") ||
+					!strings.Contains(stderr.String(), "Operation succeeded but --output") ||
+					strings.Contains(stderr.String(), "Retry") {
+					t.Fatal("human error must distinguish the saved change from the output failure")
+				}
+				return
+			}
+			var env output.Envelope
+			if json.Unmarshal(stdout.Bytes(), &env) != nil || env.OK || env.Data != nil ||
+				env.Command != "profile_create" || env.Error == nil || env.Error.Code != "RUNTIME_ERROR" ||
+				!strings.Contains(env.Error.Message, "Operation succeeded but --output") ||
+				!strings.Contains(env.Error.Remediation, "remain in effect") ||
+				strings.Contains(env.Error.Remediation, "Retry") {
+				t.Fatal("unexpected publication failure envelope")
+			}
 		})
 	}
 }

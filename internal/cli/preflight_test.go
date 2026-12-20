@@ -13,6 +13,7 @@ import (
 	apperrors "github.com/ildarbinanas-design/env-vault/internal/errors"
 	"github.com/ildarbinanas-design/env-vault/internal/output"
 	"github.com/ildarbinanas-design/env-vault/internal/platform"
+	"github.com/ildarbinanas-design/env-vault/internal/secretstore"
 	"github.com/ildarbinanas-design/env-vault/internal/testutil"
 )
 
@@ -241,6 +242,40 @@ func TestImportAuthErrorWritesOnlySeparateMetadata(t *testing.T) {
 	}
 }
 
+func TestTransferSurvivesMetadataFailure(t *testing.T) {
+	env := newTransferEnv(t)
+	value := testutil.EphemeralValue(t)
+	setSecret(t, "transfer/token", value)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "bundle.evb")
+	check := func(command string, args ...string) string {
+		t.Helper()
+		flags := []string{"--json", "--output", dir, command}
+		code, stdout, stderr := runCLI(t, "", transferPassphrase, append(flags, args...)...)
+		testutil.AssertNotContains(t, "transfer diagnostic", stdout+stderr, value)
+		var result output.Envelope
+		if code != 1 || stderr != "" || json.Unmarshal([]byte(stdout), &result) != nil ||
+			result.OK || result.Command != command || result.Error == nil ||
+			result.Error.Code != apperrors.CodeRuntimeError {
+			t.Fatal("expected a metadata error for the completed transfer")
+		}
+		return result.Error.Message
+	}
+	if strings.Contains(check("export", "--out", path, "--dry-run"), "container created") {
+		t.Fatal("dry run claimed to create a container")
+	}
+	if !strings.Contains(check("export", "--out", path), "container created") {
+		t.Fatal("missing confirmation of the published container")
+	}
+	env.useFreshStore(t)
+	check("import", path)
+	got, exists := storedValue(t, secretstore.DefaultService, "transfer/token")
+	defer bundle.Wipe(got)
+	if !exists || !bytes.Equal(got, []byte(value)) {
+		t.Fatal("import did not persist the expected value")
+	}
+}
+
 func TestMetadataRechecksNewFilesystemAliases(t *testing.T) {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
 		t.Skip("native filename normalization regression")
@@ -265,9 +300,12 @@ func TestMetadataRechecksNewFilesystemAliases(t *testing.T) {
 	if err := os.Remove(out); err != nil {
 		t.Fatal(err)
 	}
-	code, _, _ := runCLI(t, "", transferPassphrase, "export", "--out", out, "--output", metadata, "--json")
-	if code != apperrors.ExitUsage {
-		t.Fatalf("exit=%d", code)
+	code, stdout, _ := runCLI(t, "", transferPassphrase, "export", "--out", out, "--output", metadata, "--json")
+	var result output.Envelope
+	if code != apperrors.ExitRuntimeError || json.Unmarshal([]byte(stdout), &result) != nil ||
+		result.OK || result.Command != "export" || result.Error == nil ||
+		result.Error.Code != apperrors.CodeRuntimeError || !strings.Contains(result.Error.Message, "container created") {
+		t.Fatal("late alias conflict must report that export already succeeded")
 	}
 	raw, err := os.ReadFile(out)
 	if err != nil {

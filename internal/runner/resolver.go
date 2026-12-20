@@ -4,6 +4,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/ildarbinanas-design/env-vault/internal/config"
@@ -34,28 +35,48 @@ type ResolveResult struct {
 	Warnings []string
 }
 
-func Resolve(ctx context.Context, store secretstore.Store, profileMappings, directMappings []config.SecretMapping, opts ResolveOptions) (ResolveResult, error) {
+type Resolver struct {
+	mappings []config.SecretMapping
+	opts     ResolveOptions
+}
+
+// NewResolver validates the combined mappings without opening a store or
+// checking the inherited environment. The CLI can check the command next.
+func NewResolver(profileMappings, directMappings []config.SecretMapping, opts ResolveOptions) (Resolver, error) {
 	if opts.Command == "" {
 		opts.Command = "exec"
 	}
 	if opts.Service == "" {
 		opts.Service = secretstore.DefaultService
 	}
+	mappings := slices.Concat(profileMappings, directMappings)
+	if err := validateMappings(mappings, opts.Command); err != nil {
+		return Resolver{}, err
+	}
+	return Resolver{mappings: mappings, opts: opts}, nil
+}
+
+// Resolve is the single-step form for callers that already have a store.
+func Resolve(ctx context.Context, store secretstore.Store, profileMappings, directMappings []config.SecretMapping, opts ResolveOptions) (ResolveResult, error) {
+	resolver, err := NewResolver(profileMappings, directMappings, opts)
+	if err != nil {
+		return ResolveResult{}, err
+	}
+	return resolver.Resolve(ctx, store)
+}
+
+func (r Resolver) Resolve(ctx context.Context, store secretstore.Store) (ResolveResult, error) {
+	opts := r.opts
 	base := opts.CurrentEnv
 	if opts.CleanEnv {
 		base = platform.MinimalEnv(base)
 	}
 	envMap := envSliceToMap(base)
-	mappings := append([]config.SecretMapping{}, profileMappings...)
-	mappings = append(mappings, directMappings...)
-	if err := validateMappings(mappings, opts.Command); err != nil {
-		return ResolveResult{}, err
-	}
 	result := ResolveResult{
 		Env:    append([]string{}, base...),
 		DryRun: opts.DryRun,
 	}
-	for _, mapping := range mappings {
+	for _, mapping := range r.mappings {
 		if _, exists := envMap[platform.CanonicalEnvKey(mapping.Env)]; exists && !opts.OverrideEnv {
 			return ResolveResult{}, apperrors.New(opts.Command, apperrors.CodeEnvCollision, "Environment variable already exists: "+mapping.Env, "Use --override-env or choose a different target env var", apperrors.ExitUsage)
 		}

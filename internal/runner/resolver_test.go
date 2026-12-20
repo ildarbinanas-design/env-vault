@@ -158,20 +158,24 @@ func TestResolveMissingSecret(t *testing.T) {
 	}
 }
 
-func TestResolveEnvCollision(t *testing.T) {
+func TestResolverDefersEnvCollisionUntilResolution(t *testing.T) {
 	t.Parallel()
 	secretName := "nexus-token"
 	envName := "NPM_TOKEN"
-	value := testutil.EphemeralValue(t)
-	_, err := Resolve(context.Background(), &fakeStore{values: map[string][]byte{secretName: []byte(value)}},
+	resolver, err := NewResolver(
 		[]config.SecretMapping{{Name: secretName, Env: envName, Required: true}}, nil,
 		ResolveOptions{CurrentEnv: []string{envName + "=" + testutil.EphemeralValue(t)}})
-	if err == nil {
-		t.Fatalf("expected collision")
+	if err != nil {
+		t.Fatal("mapping validation rejected an inherited target")
 	}
+	store := &fakeStore{}
+	_, err = resolver.Resolve(t.Context(), store)
 	var appErr *apperrors.AppError
 	if !stderrors.As(err, &appErr) || appErr.Code != apperrors.CodeEnvCollision {
-		t.Fatalf("unexpected error: %T %v", err, err)
+		t.Fatal("expected an environment collision during resolution")
+	}
+	if store.getCalls != 0 || store.existsCalls != 0 {
+		t.Fatal("collision checked after store access")
 	}
 }
 

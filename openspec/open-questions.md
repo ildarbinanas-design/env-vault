@@ -5,17 +5,6 @@ October baseline preserves the original issue numbers for the [backlog](../backl
 A question can concern intentional behavior. Change contracts through a proposal
 and delta specs. Close a question here when the behavior is resolved or accepted.
 
-## Next fixes
-
-- **#10 Failure after a successful operation.** A strict `--output` failure
-    returns `RUNTIME_ERROR` (exit 1) with a generic retry hint. A mutation can
-    already have taken effect. Explain the two outcomes separately and preserve
-    the existing exit code and the special treatment of completed children.
-- **#11 Executable lookup comes too late.** An empty command already fails before
-    store access. A missing or non-executable program is still checked after
-    resolution, which can prompt for a secret. Check it after validating the
-    invocation and config, before contacting the store, including on dry runs.
-
 ## Product behavior
 
 - **#1 Profile names in terminals.** Any nonempty name is accepted.
@@ -63,7 +52,13 @@ and delta specs. Close a question here when the behavior is resolved or accepted
     parity between E2E and distributed binaries. Revisit if the gates prove
     insufficient.
 
-## Confirmed on 2026-12-20
+## Resolved
+
+- **#10 Metadata failure.** A [strict publication failure](specs/cli-output/spec.md#requirement-metadata-write-failure-handling)
+  identifies the completed command, explains what succeeded and preserves
+  exit 1 without prompting another write.
+- **#11 Executable lookup.** [Command validation](specs/exec/spec.md#requirement-command-validation)
+  precedes store access and inherited environment checks in both modes.
 
 - **#16 External checks.** GitHub's CodeQL default setup supplies
     `Analyze (go)` and `Analyze (actions)`. Both remain required on `main`
