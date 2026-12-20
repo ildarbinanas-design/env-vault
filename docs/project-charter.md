@@ -27,4 +27,4 @@ binary releases, and Homebrew distribution now exist.
   that a human must invoke each time — wrapping the existing `secret set`/
   `secret delete` flow, e.g. a combined "revoke old + prompt for new +
   remove stale mapping" command — is in scope and is not automatic rotation
-  (2026-07-30; see `backlog.md` P2).
+  (2026-07-30, see [deferred work](../backlog.md#deferred)).

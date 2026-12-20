@@ -121,12 +121,11 @@ gh api repos/ildarbinanas-design/homebrew-tap --jq .allow_auto_merge
 Each environment should list only `branch main` and its one secret, and
 `allow_auto_merge` should be `true`.
 
-The recorded expiry for both tokens is 2026-12-26; plan the owner-run renewal
-around 2026-12-19. Issue #107 and this runbook agree on that date. The Actions
-secret metadata API confirms names and update times, but cannot reveal a PAT's
-expiry or grants; verify those in the owner's token settings before renewal.
-The 2026-10-03 read-only check found the two secrets last updated on 2026-09-27.
-No token values were read and no settings were changed.
+Use the owner's [fine-grained token settings](https://github.com/settings/personal-access-tokens)
+to check each expiry. The dates in issue #107 describe the original pair.
+When two generations overlap, match the replacement record with each
+environment's update time and subsequent workflow results. Actions metadata
+alone cannot identify the token, its expiry or its grants.
 
 The operator helper lives in
 [`claude-ops/scripts/setup-env-vault-release-tokens.sh`](https://github.com/ildarbinanas-design/claude-ops/blob/main/scripts/setup-env-vault-release-tokens.sh).
@@ -134,10 +133,8 @@ Use its ADR 0011 version: it no longer reads the removed release contract or
 requires Administration/Actions-read probes. Its public-repository reads do
 not prove a token's selected repositories, write grants, or expiry.
 
-For
-each token: open <https://github.com/settings/personal-access-tokens>, choose
-the token, select **Regenerate token**, set the expiry, then store the new value
-through the hidden prompt:
+For an in-place renewal, select **Regenerate token** for the intended token,
+set the expiry and store the new value through the corresponding hidden prompt.
 
 ```sh
 gh secret set RELEASE_PLANNING_TOKEN --env release-planning -R ildarbinanas-design/env-vault
@@ -149,14 +146,15 @@ the planning token; the next release exercises the tap token.
 
 ### Owner renewal checklist
 
-1. In `claude-ops`, merge the reviewed helper update before using it.
-2. Around 2026-12-19, open the fine-grained token settings and confirm the
-   recorded 2026-12-26 expiry, one selected repository per token, no account
+1. If using the helper, verify its version against ADR 0011.
+2. About a week before expiry, confirm the date in the fine-grained token
+   settings, one selected repository per token, no account
    permissions, and the grants in sections 1–2. Remove obsolete Administration
    access from planning and Actions read from tap if present.
-3. Regenerate each token with an explicit expiry and store it in the exact
+3. Renew each expiring token with an explicit expiry and store it in the exact
    environment/secret shown above, using a hidden prompt. Never put it in a
    command argument, file, issue, or chat.
-4. Confirm the next ordinary `main` planning run succeeds. The next
-   owner-authorized release verifies tap publication; do not manufacture a
-   release solely to test rotation.
+4. Record which replacement went into each environment and its expiry
+   privately, without its value. Confirm the next ordinary `main` planning
+   run succeeds. Verify tap publication on the next owner-authorized release.
+   Never create a release solely to test rotation.

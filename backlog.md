@@ -6,34 +6,46 @@ No open P0 items. See the [completed checks](#completed).
 
 ## P1
 
-Gated by [ADR 0013](docs/adr/0013-owner-benefit-scope.md) (2026-10-03): before
-picking up an item, identify a concrete benefit to the env-vault owner or a
-demonstrated risk it addresses, and keep the cost proportionate to a
-single-user CLI. A PersonalOS consumer is not required. Listing an item here
-does not override security rules, non-goals or owner approval boundaries.
+- Explain when an operation succeeded but its `--output` file failed. A
+  generic retry recommendation risks repeating a write (question 10).
+- Check the executable before contacting a secret store, including on dry
+  runs. A typo should never prompt for Keychain access (question 11).
 
-- Evaluate whether GoReleaser would materially improve the working custom release and Homebrew pipeline.
-- Nexus binary publishing.
-- Debian package.
+Numbers refer to the [OpenSpec questions](openspec/open-questions.md).
 
 ## P2
 
-Gated by [ADR 0013](docs/adr/0013-owner-benefit-scope.md) — same rule as P1.
+- Make human profile output safe for terminals and clarify repeat additions
+  and case matching on removal (questions 1–3).
+- Clarify JSONL help, transfer summaries, backend checks on dry runs and
+  unsupported backend reporting in `doctor` (questions 5–7 and 9).
+- Require evidence of the historical transfer, isolated Secret Service
+  integration and ten Windows concurrency test passes in CI. A successful
+  test command can hide an empty selection or a skipped integration test.
+- Review Linux arm64 tap coverage and release authorization wording
+  (questions 13–14).
 
-- Optional Vault/1Password/KeePassXC connectors.
-- Passwork connector deferred; requires separate design and explicit approval.
+## Deferred
+
+Apply [ADR 0013](docs/adr/0013-owner-benefit-scope.md) to all priorities.
+Start work for a concrete owner benefit or demonstrated risk, with costs
+proportionate to a single-user CLI. Security and approval boundaries apply.
+
+- Revisit GoReleaser if it can address a measured maintenance cost. Consider
+  Nexus publishing or a Debian package when a deployment requires it.
+- Consider optional mappings and custom services in profiles when needed
+  (questions 4 and 8).
+- Consider Vault, 1Password or KeePassXC for an actual user workflow.
+  Passwork requires separate design and explicit approval.
 - Defer expiry metadata and reminders until a trusted source provides expiry
   dates. A local write date alone cannot establish when a credential expires.
 - Defer named operations that bind a reviewed command to its required mappings.
 - Defer an MCP server and agent policies for selecting permitted named
   operations without returning secret values to agents.
-- Policy hooks for enterprise use.
-- Secret rotation workflow helpers. **Boundary (2026-07-30, see
-  `project-charter.md` Non-Goals):** in scope only if it requires a manual
-  invocation each time (e.g. a combined "revoke old + prompt for new +
-  remove stale mapping" command around the existing `secret set` flow); any
-  scheduled/triggered rotation without a human invoking it crosses into the
-  charter's "no automatic secret rotation" non-goal and is out of scope.
+- Enterprise policy hooks have no current single-user use case.
+- Any rotation helper requires manual invocation each time. The
+  [project charter](docs/project-charter.md#current-non-goals) excludes
+  scheduled or triggered automatic rotation.
 
 ## Completed
 
