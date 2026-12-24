@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2](https://github.com/ildarbinanas-design/env-vault/compare/v1.0.1...v1.0.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **cli:** report metadata failures and check commands before store access ([#181](https://github.com/ildarbinanas-design/env-vault/issues/181)) ([c9bf20b](https://github.com/ildarbinanas-design/env-vault/commit/c9bf20b947b4c25fbd594200df7bc7d0ea2586f8))
+
 ## [1.0.1](https://github.com/ildarbinanas-design/env-vault/compare/v1.0.0...v1.0.1) (2026-12-19)
 
 
